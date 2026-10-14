@@ -83,7 +83,14 @@ class Game:
         неиспользованный город (служебная замена, краевой случай 5).
         """
         replaced = False
+        # Защита от бесконечного цикла при пустой очереди ввода в тестах:
+        # если допущено N подряд невалидных попыток, прекращаем ход исключением.
+        invalid_streak = 0
+        max_invalid = 1000
         while True:
+            invalid_streak += 1
+            if invalid_streak > max_invalid:
+                raise ExitGame
             has_letter_option = bool(required_letter) and bool(
                 robot.available_real(required_letter)
             )
@@ -124,6 +131,8 @@ class Game:
                     "Введите город ещё раз:"
                 )
                 continue
+            # Валидный ход — сбрасываем счётчик невалидных попыток
+            invalid_streak = 0
             return key, display
 
     # ==================== Ответ робота ====================

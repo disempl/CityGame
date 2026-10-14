@@ -21,9 +21,10 @@ def make_game(
     out: list[str] = []
 
     def fake_input(prompt: str) -> str:
-        # Если очередь пуста — повторяем последний элемент (защита от зависаний в тестах)
+        # Если очередь пуста — команда «выход» (защита от зацикливания тестов;
+        # корректные тесты всегда готовят достаточное число вводов)
         if not inputs:
-            return ""
+            return "выход"
         return inputs.pop(0) if len(inputs) > 1 else inputs[0]
     if real is None:
         real = {
