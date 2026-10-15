@@ -18,6 +18,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="запустить экранный интерфейс на curses вместо потокового вывода",
     )
+    parser.add_argument(
+        "-p", "--pygame",
+        action="store_true",
+        help="запустить игру с pygame-интерфейсом",
+    )
     return parser.parse_args()
 
 
@@ -44,6 +49,19 @@ def main() -> int:
             from ui_curses import main_curses
             try:
                 main_curses(game)
+            except KeyboardInterrupt:
+                pass
+            except ExitGame:
+                pass
+            except StartGame:
+                pass
+            return 0
+
+        if args.pygame:
+            # Pygame-режим: графический интерфейс
+            from ui_pygame import pygame_session
+            try:
+                pygame_session(game)
             except KeyboardInterrupt:
                 pass
             except ExitGame:

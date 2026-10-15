@@ -523,6 +523,7 @@ class Game:
 
     def show_start_screen(self) -> None:
         """Показать экран приветствия с правилами и командой «начать»."""
+        self.ui.mode = "start"
         self.tell("")
         self.tell("=" * 50)
         self.tell("       ГОРОДА ПРОТИВ РОБОТА")

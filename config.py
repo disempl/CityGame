@@ -25,6 +25,13 @@ TARGET_MOVES_INCREMENT = 5 # прибавка к целевому числу в�
 RANDOM_SEED = None         # seed для random; задайте число для повторяемости тестов
 
 
+# ==================== Pygame настройки ====================
+
+PYGAME_WINDOW_WIDTH = 900
+PYGAME_WINDOW_HEIGHT = 600
+PYGAME_FONT_SIZE = 20
+
+
 @dataclass(frozen=True)
 class LevelConfig:
     """Набор параметров одного уровня."""
