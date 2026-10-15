@@ -60,13 +60,22 @@ class Game:
         self.player_lives: int = config.PLAYER_LIVES
         self.robot_lives: int = config.LEVEL_1_ROBOT_LIVES
         self.level_config: config.LevelConfig = config.get_level_config(1)
+        # Флаг «использовать только подготовленные вводы» (для тестов):
+        # если очередь ввода пуста, игра завершается корректно, а не зависает.
+        self.strict_inputs: bool = False
 
     # ==================== Ввод ====================
 
     def ask(self, prompt: str) -> str:
         """Запросить строку; при команде «выход» — вежливо завершить игру."""
         value = self.input_fn(prompt)
-        if value is not None and value.strip().lower() == EXIT_COMMAND:
+        if value is None:
+            # В тестовом режиме пустая очередь означает корректный выход,
+            # чтобы неверно подготовленный тест падал быстро, а не зависал.
+            if self.strict_inputs:
+                raise ExitGame
+            return ""
+        if value.strip().lower() == EXIT_COMMAND:
             self.print_fn("Игра завершена.")
             raise ExitGame
         return value if value is not None else ""
@@ -201,9 +210,13 @@ class Game:
                 f"Робот теряет одну жизнь. Жизни робота: {self.robot_lives}"
             )
             robot.unuse(answer.normalized)
+            # После верного обвинения фейк аннулируется; если жизни робота ещё есть —
+            # обязательна реальная замена. Если жизней робота не осталось, уровень пройден,
+            # но игру нельзя продолжать от аннулированного города — тоже выдаём замену,
+            # чтобы игровой цикл не «завис» на снятом фейке (замена не обвиняема).
+            replacement = self.provide_replacement(robot, expected_letter)
             if self.robot_lives <= 0:
                 return True, None
-            replacement = self.provide_replacement(robot, expected_letter)
             if replacement is None:
                 return True, None
             return False, replacement

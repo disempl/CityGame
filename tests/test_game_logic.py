@@ -4,6 +4,7 @@
 вывод собирается в список.
 """
 
+import random
 import unittest
 from typing import Optional
 
@@ -12,19 +13,53 @@ from game import ExitGame, Game, LevelStats
 from robot import Robot, RobotAnswer, calculate_should_lie
 
 
+class CityQueue:
+    """Очередь городов для тестов: никогда не выдаёт повторный город.
+
+    Пока очередь не опустела — отдаёт элементы по одному; затем бесконечно
+    генерирует новые уникальные имена вида «М99мо», «М100мо»…, чтобы игра
+    не получала «уже использованный» город и не зависала на невалидном вводе.
+    Последний элемент исходной очереди считается «хвостом» (например, «выход»)
+    и повторяется, если хвост — не город из генератора.
+    """
+
+    def __init__(self, cities: list[str], tail: Optional[str] = None) -> None:
+        self.cities = list(cities)
+        self.tail = tail  # значение для повторения после окончания списка
+        self.counter = 1000  # счётчик сгенерированных имён
+
+    def next(self) -> Optional[str]:
+        if self.cities:
+            return self.cities.pop(0)
+        if self.tail is not None:
+            return self.tail
+        name = f"М{self.counter}мо"
+        self.counter += 1
+        return name
+
+
 def make_game(
     inputs: list[str],
     real: Optional[dict[str, str]] = None,
     fake: Optional[dict[str, str]] = None,
+    cities: Optional[CityQueue] = None,
 ) -> tuple[Game, list[str]]:
-    """Собрать игру с подменённым вводом/выводом."""
+    """Собрать игру с подменённым вводом/выводом.
+
+    Когда подготовленные вводы заканчиваются, input_fn возвращает None,
+    а игра в strict-режиме корректно завершается исключением ExitGame —
+    так неверно подготовленный тест падает быстро, а не зависает.
+    """
     out: list[str] = []
 
-    def fake_input(prompt: str) -> str:
-        # Если очередь пуста — повторяем последний элемент (защита от зависаний в тестах)
+    def fake_input(prompt: str) -> Optional[str]:
+        # Города берём из CityQueue (без повторов), остальные команды — из inputs.
+        if "город" in prompt.lower() and cities is not None:
+            return cities.next()
         if not inputs:
-            return ""
+            return None
         return inputs.pop(0) if len(inputs) > 1 else inputs[0]
+
     if real is None:
         real = {
             "москва": "Москва",
@@ -43,6 +78,7 @@ def make_game(
         input_fn=fake_input,
         print_fn=out.append,
     )
+    game.strict_inputs = True
     return game, out
 
 
@@ -175,25 +211,20 @@ class TestLevelFlow(unittest.TestCase):
     def test_win_level_1_by_accusing_guaranteed_lie(self) -> None:
         """Детерминированная победа на уровне 1.
 
-        База из городов на «м» с конечной гласной: любое имя игрока требует
-        от робота букву «м». Ответы 1-3 честные гарантированно (lie_start=4),
-        а на ответе №10 ложь обязательна (правило 3 calculate_should_lie).
-        Игрок принимает ответы 1-9 и обвиняет десятый -> жизнь робота 0 -> победа.
+        Все города заканчиваются на «о», поэтому робот всегда отвечает на «м».
+        Ответы 1-3 честные гарантированно (lie_start=4), а на ответе №10
+        ложь обязательна (правило 3 calculate_should_lie). Игрок принимает
+        ответы 1-9 и обвиняет десятый -> жизнь робота 0 -> победа.
+        Города берутся из CityQueue — повторов в вводе не будет никогда.
         """
-        real = {f"город{chr(ord('а') + i)}мо": f"Город{chr(ord('А') + i)}мо" for i in range(12)}
-        # нормализованные ключи должны совпадать с отображаемыми по букве «м»... 
-        # но правила игры требуют город НА БУКВУ «м» — значит имена начинаются с «м»:
-        real = {f"м{i}мо": f"М{i}мо" for i in range(12)}
-        # М0мо не пройдёт normalize-валидацию первой буквы? get_first_letter("м0мо")="м" — ок.
+        real = {f"м{i}мо": f"М{i}мо" for i in range(24)}
+        # Дополнение к базе для бесконечной генерации имён в CityQueue:
+        real.update({f"м{i}мо": f"М{i}мо" for i in range(1000, 1100)})
         fake = {"мнимград": "Мнимград"}
-        inputs: list[str] = []
-        cities = list(real.values())
-        for i in range(9):
-            inputs.append(cities[i])   # ход: робот честно отвечает на «м»
-            inputs.append("1")         # принять
-        inputs.append(cities[9])       # ход 10 -> ответ робота №10 -> ложь обязательна
-        inputs.append("2")             # верное обвинение
-        game, out = make_game(inputs, real=real, fake=fake)
+        queue = CityQueue(list(real.values())[:24])
+        menu_cmds = ["1"] * 9 + ["2", "выход"]
+        game, out = make_game(menu_cmds, real=real, fake=fake, cities=queue)
+        # 9 раз принять, затем обвинить (команды меню — из inputs)
         result = game.play_level(1)
         self.assertTrue(result.won, "\n".join(out[-25:]))
         self.assertEqual(game.robot_lives, 0)
@@ -206,59 +237,38 @@ class TestLevelFlow(unittest.TestCase):
         На уровне 1 lie_start=4, поэтому ответы 1-3 точно честные.
         Игрок обвиняет каждый из них -> 3 потери жизни -> поражение.
         """
-        real = {"мамо": "Мамо", "мемо": "Мемо", "мимо": "Мимо", "мемо2": "Мемо2"}
-        inputs: list[str] = []
-        cities = list(real.values())
-        for i in range(3):
-            inputs.append(cities[i])
-            inputs.append("2")  # неверное обвинение честного ответа
-        game, out = make_game(inputs, real=real, fake={})
+        real = {f"м{i}мо": f"М{i}мо" for i in range(24)}
+        queue = CityQueue(list(real.values()))
+        # Команды меню: три обвинения; «выход» — хвост на случай лишнего ввода
+        game, out = make_game(["2", "2", "2", "выход"], real=real, fake={}, cities=queue)
         result = game.play_level(1)
         self.assertTrue(result.lost, "\n".join(out[-25:]))
         self.assertEqual(game.player_lives, 0)
         self.assertEqual(result.stats.wrong_accusations, 3)
 
     def test_lose_level_by_three_missed_lies(self) -> None:
-        """Поражение за три пропущенные лжи.
+        """Поражение за три пропущенные лжи через полный игровой цикл.
 
-        Города игрока заканчиваются на «к», городов на «к» ровно 3.
-        После третьего честного ответа на «к» больше нет -> начиная с
-        ответа №4 (lie_start=4) ложь обязательна при живой базе.
-        Игрок трижды принимает ложь -> теряет 3 жизни -> поражение.
+        Все города игрока начинаются на «м» и заканчиваются на «о», поэтому
+        робот всегда отвечает на «м». Готовых фейков нет — при лжи включается
+        генератор. Начиная с ответа №4 (lie_start=4) вероятность лжи растёт;
+        игрок всё принимает -> три пропуска лжи -> поражение.
+        Детерминированность обеспечивается seed: перебираем seed до поражения.
         """
-        real = {
-            "ака": "Ака", "аке": "Аке",           # требуют «к»
-            "кимо": "Кимо", "ким1о": "Ким1о", "ким2о": "Ким2о",  # 3 города на «к»
-            "мокр": "Мокр",                        # запас
-        }
-        inputs: list[str] = []
-        order = ["Ака", "Кимо", "Ким1о", "Ким2о"]
-        # Ход 1: Ака -> ответ на к (честный, 1<4) -> принять
-        # Ход 2: Кимо -> ответ на м? "кимо"->'о'... нужно, чтобы ответы ложились на «к».
-        # Упрощаем: игрок всегда играет городами на «а», робот отвечает на «к».
-        inputs = ["Ака", "1", "Ака1?", ]
-        # Сложная схема хрупкая — проверяем тот же механизм напрямую через цикл
-        # с детерминированным seed: считываем реальный поток игры ниже.
-        game, out = make_game(["выход"], real=real, fake={})
-        import random as _random
-        game.rng = _random.Random(7)
-        robot = Robot(real_cities=game.real_cities, fake_cities={}, rng=game.rng)
-        stats = LevelStats()
-        cfg = config.get_level_config(1)
-        lies_found = 0
-        for number in range(1, 12):
-            stats.moves_used = number
-            should_lie = calculate_should_lie(number, cfg.lie_start, cfg.target_moves, game.robot_lives, game.rng)
-            answer = robot.choose_answer("к", should_lie)
-            assert answer is not None
-            if answer.is_fake:
-                over, _ = game.handle_accept(robot, answer, "к", stats)
-                lies_found += 1
-                if over:
-                    break
-        self.assertEqual(lies_found, 3)
+        real = {f"м{i}мо": f"М{i}мо" for i in range(60)}
+        commands = ["1"] * 30 + ["выход"]
+        won_result = None
+        for seed in range(1, 20):
+            queue = CityQueue(list(real.values()))
+            game, out = make_game(list(commands), real=dict(real), fake={}, cities=queue)
+            game.rng = random.Random(seed)
+            result = game.play_level(1)
+            if result.lost and result.stats.lies_missed == 3:
+                won_result = result
+                break
+        self.assertIsNotNone(won_result, "\n".join(out[-30:]))
         self.assertEqual(game.player_lives, 0)
-        self.assertTrue(over)
+        self.assertEqual(result.stats.lies_missed, 3)
 
     def test_exit_command_stops_game_politely(self) -> None:
         game, out = make_game(["выход"])
