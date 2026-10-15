@@ -2,11 +2,11 @@
 
 Модуль не содержит игровой логики: это только данные для рендеринга.
 Игровое ядро (game.Game) обновляет это состояние, а интерфейс
-(ui_curses / обычный консольный вывод) рисует его на экране.
+(ui_pygame / ui_curses / обычный консольный вывод) рисует его на экране.
 """
 
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Optional, Tuple
 
 # Тип колбэка ввода: принимает текст приглашения, возвращает строку
 InputFn = Callable[[str], str]
@@ -36,12 +36,42 @@ class UiState:
     prompt: str = ""               # текст приглашения ввода
     actions: tuple[str, ...] = ()  # доступные действия, например ("1 — принять", "2 — обвинить")
 
-    # Режим ожидания: input_mode — ввод текста; menu_mode — выбор действия;
-    # pause_mode — «нажмите Enter»
+    # ---------- Фазы и состояния робота ----------
+    # mode: "input" — ввод текста; "menu" — выбор действия; "pause" — «нажмите Enter»
+    # "start" — стартовый экран
     mode: str = "input"
+
+    # robot_state: визуальное состояние робота
+    # idle — ожидание, answered — ответил, player_error — игрок ошибся, lie_exposed — ложь раскрыта
+    robot_state: str = "idle"
+
+    # flash: цветовая вспышка экрана
+    flash_color: Optional[Tuple[int, int, int]] = None
+    flash_timer: int = 0           # кадры до исчезновения вспышки
+
+    # shake: тряска экрана
+    shake_timer: int = 0           # кадры до окончания тряски
+
+    # life_blink: мигание индикатора жизни при потере
+    life_blink_timer: int = 0      # кадры до окончания мигания
+    life_blink_active: bool = False
 
     def add_log(self, line: str) -> None:
         """Добавить событие в короткий лог (храним не более 3 последних)."""
         self.log.append(line)
         if len(self.log) > 3:
             del self.log[:-3]
+
+    def trigger_flash(self, color: Tuple[int, int, int], frames: int = 12) -> None:
+        """Запустить цветовую вспышку экрана."""
+        self.flash_color = color
+        self.flash_timer = frames
+
+    def trigger_shake(self, frames: int = 9) -> None:
+        """Запустить тряску экрана."""
+        self.shake_timer = frames
+
+    def trigger_life_blink(self, frames: int = 15) -> None:
+        """Запустить мигание индикатора жизни."""
+        self.life_blink_active = True
+        self.life_blink_timer = frames

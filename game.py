@@ -297,6 +297,9 @@ class Game:
             # Верное обвинение: робот теряет жизнь, фейк аннулируется
             self.robot_lives -= 1
             stats.lies_revealed += 1
+            self.ui.robot_state = "lie_exposed"
+            self.ui.flash_color = ACCENT_GREEN
+            self.ui.flash_timer = 15
             self.tell(
                 "Вы обвинили робота во лжи.\n"
                 "Робот ответил выдуманным городом.\n"
@@ -317,6 +320,11 @@ class Game:
         self.player_lives -= 1
         stats.wrong_accusations += 1
         answer.resolved = True  # дважды обвинить один и тот же ответ нельзя
+        self.ui.robot_state = "player_error"
+        self.ui.flash_color = DANGER_RED
+        self.ui.shake_timer = 9
+        self.ui.life_blink_timer = 15
+        self.ui.life_blink_active = True
         self.tell(
             "Вы обвинили робота во лжи.\n"
             "Робот ответил настоящим городом.\n"
@@ -438,6 +446,11 @@ class Game:
         ui.log.clear()
         ui.message = f"Уровень {level_number}. Назовите любой российский город."
         ui.actions = ()
+        ui.robot_state = "idle"
+        ui.flash_timer = 0
+        ui.shake_timer = 0
+        ui.life_blink_timer = 0
+        ui.life_blink_active = False
 
         self.tell("")
         self.tell("=" * 40)
@@ -484,6 +497,7 @@ class Game:
             actual_letter = get_first_letter(answer.normalized)
             self.ui.robot_answer = answer.display
             self.ui.required_letter = actual_letter
+            self.ui.robot_state = "answered"
             self.tell(f"Робот: {answer.display}")
 
             choice = self.wait_for_choice(stats)
