@@ -496,9 +496,11 @@ def pygame_render(state, screen, fonts, mouse_pos=None):
     _draw_right_panel(offset_surf, state, fonts)
     _draw_bottom_panel(offset_surf, state, fonts, mouse_pos)
 
-    # Вспышка
+    # Вспышка (семантический id цвета -> RGB)
     if state.flash_timer > 0 and state.flash_color:
-        _draw_flash(offset_surf, state.flash_color, 60, state.flash_timer)
+        flash_rgb = FLASH_COLORS.get(state.flash_color)
+        if flash_rgb is not None:
+            _draw_flash(offset_surf, flash_rgb, 60, state.flash_timer)
 
     # Модальное окно
     if state.mode in ("start_level", "level_won", "level_lost", "game_final"):
