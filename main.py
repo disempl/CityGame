@@ -1,14 +1,33 @@
 """Точка входа консольной игры «Города против робота».
 
-Запуск: python main.py
+Запуск обычного (потокового) режима:   python main.py
+Запуск экранного curses-режима:         python main.py --curses  (или -c)
 """
 
-from city_utils import load_game_data
-from game import ExitGame, Game
+import argparse
+
+
+def parse_args() -> argparse.Namespace:
+    """Разобрать аргументы командной строки."""
+    parser = argparse.ArgumentParser(
+        prog="main.py",
+        description="Консольная игра «Города против робота».",
+    )
+    parser.add_argument(
+        "-c", "--curses",
+        action="store_true",
+        help="запустить экранный интерфейс на curses вместо потокового вывода",
+    )
+    return parser.parse_args()
 
 
 def main() -> int:
-    """Загрузить данные и запустить игру. Вернуть код завершения."""
+    """Загрузить данные и запустить игру в выбранном режиме. Код завершения."""
+    args = parse_args()
+
+    from city_utils import load_game_data
+    from game import ExitGame, Game
+
     try:
         real_cities, fake_cities = load_game_data()
     except SystemExit as error:
@@ -17,9 +36,22 @@ def main() -> int:
         return 1
 
     game = Game(real_cities=real_cities, fake_cities=fake_cities)
+
+    if args.curses:
+        # Экранный режим: вся отрисовка идёт через ui_curses
+        from ui_curses import main_curses
+        try:
+            main_curses(game)
+        except KeyboardInterrupt:
+            pass
+        except ExitGame:
+            pass
+        return 0
+
     print("Добро пожаловать в игру «Города против робота»!")
     print("Правила простые: называйте российский город, а робот продолжит")
     print("игру по последней букве. Но иногда робот будет врать — следите за ним!")
+    print("(Совет: для экранного интерфейса запускайте python main.py --curses)")
     try:
         game.run()
     except (EOFError, KeyboardInterrupt):

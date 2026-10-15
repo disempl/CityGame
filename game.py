@@ -1,4 +1,10 @@
-"""Игровой цикл «Города против робота»: уровни, жизни, обвинения, статистика."""
+"""Игровой цикл «Города против робота»: уровни, жизни, обвинения, статистика.
+
+Ядро игры НЕ печатает текст напрямую: все сообщения идут через self.tell(),
+а состояние экрана обновляется через self.ui (UiState). Интерфейс
+(обычный консольный или curses-экранный) подписан на эти каналы.
+Игровая механика от этого не меняется.
+"""
 
 import random
 from dataclasses import dataclass, field
@@ -7,6 +13,7 @@ from typing import Callable, Optional
 import config
 from city_utils import get_first_letter, get_next_letter, normalize_city_name
 from robot import Robot, RobotAnswer, calculate_should_lie
+from ui_state import UiState
 
 # Служебная команда выхода (регистр не важен)
 EXIT_COMMAND = "выход"
@@ -63,11 +70,43 @@ class Game:
         # Флаг «использовать только подготовленные вводы» (для тестов):
         # если очередь ввода пуста, игра завершается корректно, а не зависает.
         self.strict_inputs: bool = False
+        # Экранное состояние для интерфейсов (curses / экранная консоль).
+        # print_fn остаётся основным каналом вывода в обычном режиме.
+        self.ui: UiState = UiState()
+
+    # ==================== Канал сообщений ====================
+
+    def tell(self, text: str) -> None:
+        """Единый канал вывода ядра: печатает через print_fn и обновляет UI.
+
+        Игровая логика вызывает только этот метод; интерфейс сам решает,
+        печатать ли текст в поток (обычный режим) или показывать его
+        на экране как сообщение/лог (экранный режим).
+        """
+        self.print_fn(text)
+        # Синхронизируем экранное состояние с текущими параметрами уровня.
+        ui = self.ui
+        ui.level = self.level_config.number
+        ui.target_moves = self.level_config.target_moves
+        ui.player_lives = max(0, self.player_lives)
+        ui.max_player_lives = self.level_config.player_lives
+        ui.robot_lives = max(0, self.robot_lives)
+        ui.max_robot_lives = self.level_config.robot_lives
+        # Значимые строки сообщения попадают в короткий лог экрана
+        for line in text.splitlines():
+            line = line.strip()
+            if line and not set(line) <= {"=", " "}:
+                ui.add_log(line)
 
     # ==================== Ввод ====================
 
     def ask(self, prompt: str) -> str:
         """Запросить строку; при команде «выход» — вежливо завершить игру."""
+        # Для экранного интерфейса: показываем приглашение в строке ввода.
+        # Действия меню (1/2) не сбрасываем — их устанавливает wait_for_choice.
+        self.ui.prompt = prompt
+        if self.ui.mode != "menu":
+            self.ui.actions = ()
         value = self.input_fn(prompt)
         if value is None:
             # В тестовом режиме пустая очередь означает корректный выход,
@@ -76,7 +115,7 @@ class Game:
                 raise ExitGame
             return ""
         if value.strip().lower() == EXIT_COMMAND:
-            self.print_fn("Игра завершена.")
+            self.tell("Игра завершена.")
             raise ExitGame
         return value if value is not None else ""
 
@@ -105,7 +144,7 @@ class Game:
             )
             if required_letter and not has_letter_option:
                 if not replaced:
-                    self.print_fn(REPLACEMENT_MESSAGE)
+                    self.tell(REPLACEMENT_MESSAGE)
                     replaced = True
                 prompt = "Введите любой неиспользованный город: "
             elif required_letter:
@@ -113,21 +152,27 @@ class Game:
             else:
                 prompt = "Введите город: "
 
+            # Синхронизируем экранное состояние перед запросом ввода
+            self.ui.mode = "input"
+            self.ui.actions = ()
+            self.ui.required_letter = required_letter
+            self.ui.message = prompt.rstrip(": ")
+            self.ui.actions = ()
             raw = self.ask(prompt)
             if not raw.strip():
                 # Краевой случай 1: пустая строка — не ход
-                self.print_fn("Пустой ввод. Пожалуйста, назовите город.")
+                self.tell("Пустой ввод. Пожалуйста, назовите город.")
                 continue
 
             key = normalize_city_name(raw)
             if key in robot.used_names:
                 # Краевой случай 3: повтор города
-                self.print_fn("Этот город уже использовался.\nВведите другой город:")
+                self.tell("Этот город уже использовался.\nВведите другой город:")
                 continue
             display = self.real_cities.get(key)
             if display is None:
                 # Краевой случай 2: города нет в базе
-                self.print_fn("Такого города нет в базе.\nВведите город ещё раз:")
+                self.tell("Такого города нет в базе.\nВведите город ещё раз:")
                 continue
             # Краевой случай 4: не та буква (проверка актуальна без служебной замены)
             if (
@@ -135,7 +180,7 @@ class Game:
                 and required_letter
                 and get_first_letter(key) != required_letter
             ):
-                self.print_fn(
+                self.tell(
                     f'Город должен начинаться на букву "{required_letter}".\n'
                     "Введите город ещё раз:"
                 )
@@ -173,7 +218,7 @@ class Game:
         if should_lie:
             stats.robot_lies += 1
         if answer.letter_replaced:
-            self.print_fn(REPLACEMENT_MESSAGE)
+            self.tell(REPLACEMENT_MESSAGE)
         return answer
 
     # ==================== Замена после фейка ====================
@@ -191,9 +236,9 @@ class Game:
         if answer is None:
             return None
         if answer.letter_replaced:
-            self.print_fn(REPLACEMENT_MESSAGE)
+            self.tell(REPLACEMENT_MESSAGE)
         answer.resolved = True
-        self.print_fn(f"Робот заменяет ответ на: {answer.display}")
+        self.tell(f"Робот заменяет ответ на: {answer.display}")
         return answer
 
     # ==================== Обвинение ====================
@@ -213,7 +258,7 @@ class Game:
             # Верное обвинение: робот теряет жизнь, фейк аннулируется
             self.robot_lives -= 1
             stats.lies_revealed += 1
-            self.print_fn(
+            self.tell(
                 "Вы обвинили робота во лжи.\n"
                 "Робот ответил выдуманным городом.\n"
                 f"Робот теряет одну жизнь. Жизни робота: {self.robot_lives}"
@@ -233,7 +278,7 @@ class Game:
         self.player_lives -= 1
         stats.wrong_accusations += 1
         answer.resolved = True  # дважды обвинить один и тот же ответ нельзя
-        self.print_fn(
+        self.tell(
             "Вы обвинили робота во лжи.\n"
             "Робот ответил настоящим городом.\n"
             f"Вы теряете одну жизнь. Жизни игрока: {self.player_lives}"
@@ -261,7 +306,7 @@ class Game:
         self.player_lives -= 1
         stats.lies_missed += 1
         answer.resolved = True  # после сообщения о пропуске обвинить нельзя
-        self.print_fn(
+        self.tell(
             "Вы решили продолжить игру.\n"
             f"Робот соврал: {answer.display} не существует.\n"
             f"Вы теряете одну жизнь. Жизни игрока: {self.player_lives}"
@@ -276,12 +321,20 @@ class Game:
 
     # ==================== Меню ====================
 
-    def wait_for_choice(self) -> str:
+    def wait_for_choice(self, stats: Optional[LevelStats] = None) -> str:
         """Меню после ответа робота: принять (1) или обвинить (2)."""
-        self.print_fn("")
-        self.print_fn("Что делать?")
-        self.print_fn("1 — принять и ввести следующий город")
-        self.print_fn("2 — обвинить робота во лжи")
+        # Флаг фазы и доступные действия для экранных интерфейсов
+        self.ui.mode = "menu"
+        if stats is not None:
+            self.ui.moves_used = stats.moves_used
+        self.ui.actions = (
+            "1 — принять и ввести следующий город",
+            "2 — обвинить робота во лжи",
+        )
+        self.tell("")
+        self.tell("Что делать?")
+        self.tell("1 — принять и ввести следующий город")
+        self.tell("2 — обвинить робота во лжи")
         while True:
             raw = self.ask("Выберите действие (1 или 2): ").strip()
             if raw == "1":
@@ -289,7 +342,7 @@ class Game:
             if raw == "2":
                 return "accuse"
             # Краевой случай 9: неверное действие не наказывает
-            self.print_fn("Неверный выбор. Пожалуйста, выберите 1 или 2.")
+            self.tell("Неверный выбор. Пожалуйста, выберите 1 или 2.")
 
     # ==================== Статистика ====================
 
@@ -305,9 +358,9 @@ class Game:
 
     def print_stat(self, stats: LevelStats, title: str) -> None:
         """Показать статистику уровня с заголовком."""
-        self.print_fn(f"\nУровень {self.level_config.number} {title}.")
+        self.tell(f"\nУровень {self.level_config.number} {title}.")
         for line in self.format_stat(stats):
-            self.print_fn(line)
+            self.tell(line)
 
     # ==================== Один уровень ====================
 
@@ -329,19 +382,35 @@ class Game:
             rng=self.rng,
         )
 
-        self.print_fn("")
-        self.print_fn("=" * 40)
-        self.print_fn(f"Уровень {level_number}")
-        self.print_fn(f"Целевое число вводов: {level_cfg.target_moves}")
-        self.print_fn(f"Жизни робота: {self.robot_lives}")
-        self.print_fn(f"Жизни игрока: {self.player_lives}")
+        # Сброс экранного состояния: новый уровень — чистый короткий лог
+        ui = self.ui
+        ui.level = level_number
+        ui.target_moves = level_cfg.target_moves
+        ui.player_lives = self.player_lives
+        ui.max_player_lives = level_cfg.player_lives
+        ui.robot_lives = self.robot_lives
+        ui.max_robot_lives = level_cfg.robot_lives
+        ui.moves_used = 0
+        ui.last_player_city = ""
+        ui.robot_answer = ""
+        ui.required_letter = ""
+        ui.log.clear()
+        ui.message = f"Уровень {level_number}. Назовите любой российский город."
+        ui.actions = ()
+
+        self.tell("")
+        self.tell("=" * 40)
+        self.tell(f"Уровень {level_number}")
+        self.tell(f"Целевое число вводов: {level_cfg.target_moves}")
+        self.tell(f"Жизни робота: {self.robot_lives}")
+        self.tell(f"Жизни игрока: {self.player_lives}")
         if level_number == 1:
-            self.print_fn("")
-            self.print_fn("Обучение.")
-            self.print_fn("Первые три ответа робота будут честными.")
-            self.print_fn("Начиная с 4-го ответа он может солгать.")
-            self.print_fn("Если вы не заметите ложь, вы потеряете жизнь.")
-        self.print_fn("(Команда «выход» доступна в любом месте ввода.)")
+            self.tell("")
+            self.tell("Обучение.")
+            self.tell("Первые три ответа робота будут честными.")
+            self.tell("Начиная с 4-го ответа он может солгать.")
+            self.tell("Если вы не заметите ложь, вы потеряете жизнь.")
+        self.tell("(Команда «выход» доступна в любом месте ввода.)")
 
         required_letter = ""  # первый ход — без ограничения буквы
         finished: Optional[str] = None  # "won" | "lost" | "technical"
@@ -350,28 +419,32 @@ class Game:
             city_key, city_display = self.player_move(robot, required_letter)
             robot.mark_used(city_key)
             stats.moves_used += 1
-            self.print_fn(f"Вы: {city_display}")
+            self.ui.last_player_city = city_display
+            self.ui.moves_used = stats.moves_used
+            self.tell(f"Вы: {city_display}")
 
             # Буква, на которую должен ответить робот
             expected_letter = get_next_letter(city_key)
             if not expected_letter:
                 # Краевой случай: букву правила получить невозможно — служебная замена
-                self.print_fn(
+                self.tell(
                     "Не удалось определить букву правила — "
                     "использована служебная замена буквы."
                 )
 
             answer = self.robot_reply(robot, level_cfg, stats, expected_letter)
             if answer is None:
-                self.print_fn(
+                self.tell(
                     "Доступных реальных городов больше не осталось. "
                     "Уровень завершён техническим сообщением."
                 )
                 finished = "technical"
                 break
-            self.print_fn(f"Робот: {answer.display}")
+            self.ui.robot_answer = answer.display
+            self.ui.required_letter = expected_letter
+            self.tell(f"Робот: {answer.display}")
 
-            choice = self.wait_for_choice()
+            choice = self.wait_for_choice(stats)
             if choice == "accuse":
                 over, replacement = self.handle_accusation(
                     robot, answer, expected_letter, stats
@@ -396,7 +469,7 @@ class Game:
             self.print_stat(stats, "пройден")
             return LevelResult(True, False, False, stats)
         if finished == "lost":
-            self.print_fn("\nУровень проигран.")
+            self.tell("\nУровень проигран.")
             self.print_stat(stats, "проигран")
             return LevelResult(False, True, False, stats)
         # Техническое завершение: засчитываем победу, если робот уже без жизней
@@ -422,25 +495,30 @@ class Game:
                 if level == config.TOTAL_LEVELS:
                     self.print_final()
                     return
+                self.ui.mode = "pause"
+                self.ui.actions = ()
+                self.ui.prompt = ""
                 self.ask("\nНажмите Enter для перехода к следующему уровню: ")
                 level += 1
                 continue
 
             # Поражение или техническое завершение
+            self.ui.mode = "menu"
+            self.ui.actions = ("1 — перезапустить уровень", "2 — выйти из игры")
             choice = self.ask("\n1 — перезапустить уровень, 2 — выйти из игры: ").strip()
             if choice == "1":
                 continue  # тот же уровень сначала
-            self.print_fn("Игра завершена.")
+            self.tell("Игра завершена.")
             return
 
     def print_final(self) -> None:
         """Финальное сообщение после прохождения 10-го уровня."""
-        self.print_fn("\nПоздравляем!")
-        self.print_fn("Вы прошли все уровни.")
-        self.print_fn("\nОбщая итоговая статистика:")
-        self.print_fn(f"Ходов за игру: {self.total_stats.moves_used}")
-        self.print_fn(f"Робот солгал: {self.total_stats.robot_lies} раз(а)")
-        self.print_fn(f"Раскрыто лжи: {self.total_stats.lies_revealed}")
-        self.print_fn(f"Пропущено лжи: {self.total_stats.lies_missed}")
-        self.print_fn(f"Неверных обвинений: {self.total_stats.wrong_accusations}")
-        self.print_fn("\nИгра завершена.")
+        self.tell("\nПоздравляем!")
+        self.tell("Вы прошли все уровни.")
+        self.tell("\nОбщая итоговая статистика:")
+        self.tell(f"Ходов за игру: {self.total_stats.moves_used}")
+        self.tell(f"Робот солгал: {self.total_stats.robot_lies} раз(а)")
+        self.tell(f"Раскрыто лжи: {self.total_stats.lies_revealed}")
+        self.tell(f"Пропущено лжи: {self.total_stats.lies_missed}")
+        self.tell(f"Неверных обвинений: {self.total_stats.wrong_accusations}")
+        self.tell("\nИгра завершена.")
