@@ -203,7 +203,7 @@ class CursesUI:
                 self._safe_addstr(ay, 2, a[:width - 4])
                 ay += 1
         else:
-            hint = 'Команды: "выход" — завершить, "рестарт" — заново, "рестарт лвл" — уровень'[:width - 4]
+            hint = 'Команды: "выход" — завершить, "рестарт" — заново, "рестарт лвл" — уровень, "тест игры" — авто'[:width - 4]
             self._safe_addstr(ay, 2, hint, self.colors["cyan"])
 
         # Строка ввода — под нижней панелью
@@ -361,7 +361,7 @@ def main_curses(game: "Game") -> None:
     Корректно обрабатывает выход и восстанавливает терминал через
     curses.wrapper; при слишком маленьком окне — понятное сообщение.
     """
-    from game import ExitGame, RestartGame
+    from game import ExitGame, RestartGame, AutoTest, StartGame
 
     def session(stdscr: "curses._Windows") -> None:
         curses.curs_set(0)
@@ -395,6 +395,12 @@ def main_curses(game: "Game") -> None:
             finished_message = "Игра завершена."
         except RestartGame:
             # Полный перезапуск игры
+            raise
+        except AutoTest:
+            # Запуск автотестирования
+            raise
+        except StartGame:
+            # Запуск игры (переход от приветствия к первому уровню)
             raise
         except KeyboardInterrupt:
             finished_message = "Игра завершена."

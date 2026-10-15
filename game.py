@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 import config
-from city_utils import get_first_letter, get_next_letter, normalize_city_name
+from city_utils import get_first_letter, get_next_letter, normalize_city_name, count_cities_by_letter, get_available_letter
 from robot import Robot, RobotAnswer, calculate_should_lie
 from ui_state import UiState
 
@@ -19,6 +19,8 @@ from ui_state import UiState
 EXIT_COMMAND = "выход"
 RESTART_COMMAND = "рестарт"
 RESTART_LEVEL_COMMAND = "рестарт лвл"
+AUTO_TEST_COMMAND = "тест игры"
+START_COMMAND = "начать"
 
 REPLACEMENT_MESSAGE = (
     "Доступных городов на нужную букву нет. Использована служебная замена буквы."
@@ -35,6 +37,14 @@ class RestartGame(Exception):
 
 class RestartLevel(Exception):
     """Исключение для перезапуска текущего уровня."""
+
+
+class AutoTest(Exception):
+    """Исключение для запуска автотестирования игры."""
+
+
+class StartGame(Exception):
+    """Исключение для запуска игры (первого уровня)."""
 
 
 @dataclass
@@ -83,6 +93,8 @@ class Game:
         # Экранное состояние для интерфейсов (curses / экранная консоль).
         # print_fn остаётся основным каналом вывода в обычном режиме.
         self.ui: UiState = UiState()
+        # Отслеживание использованных городов для системы подсказок
+        self.used_cities: set[str] = set()
 
     # ==================== Канал сообщений ====================
 
@@ -134,6 +146,11 @@ class Game:
         if normalized == RESTART_LEVEL_COMMAND:
             self.tell("Перезапуск текущего уровня.")
             raise RestartLevel
+        if normalized == AUTO_TEST_COMMAND:
+            self.tell("Запуск автотестирования...")
+            raise AutoTest
+        if normalized == START_COMMAND:
+            raise StartGame
         return value if value is not None else ""
 
     # ==================== Ход игрока ====================
@@ -144,8 +161,8 @@ class Game:
         Возвращает (нормализованное имя, отображаемое имя).
         Невалидные попытки (пусто, нет в базе, уже был, не та буква)
         не считаются ходом и не увеличивают moves_used.
-        Если на нужную букву нет доступных городов — разрешается любой
-        неиспользованный город (служебная замена, краевой случай 5).
+        Если на нужную букву нет доступных городов — автоматически
+        предлагается замена на любую доступную букву.
         """
         replaced = False
         # Защита от бесконечного цикла при пустой очереди ввода в тестах:
@@ -156,23 +173,28 @@ class Game:
             invalid_streak += 1
             if invalid_streak > max_invalid:
                 raise ExitGame
-            has_letter_option = bool(required_letter) and bool(
-                robot.available_real(required_letter)
-            )
-            if required_letter and not has_letter_option:
-                if not replaced:
-                    self.tell(REPLACEMENT_MESSAGE)
-                    replaced = True
-                prompt = "Введите любой неиспользованный город: "
-            elif required_letter:
-                prompt = f'Введите город на букву "{required_letter}": '
+
+            # Используем систему отслеживания доступных букв
+            actual_letter = robot.get_available_letter(required_letter)
+
+            if actual_letter:
+                if actual_letter != required_letter and required_letter:
+                    # Буква заменена автоматически
+                    if not replaced:
+                        self.tell(
+                            f"Городов на букву «{required_letter}» не осталось. "
+                            f"Используем букву «{actual_letter}»."
+                        )
+                        replaced = True
+                prompt = f'Введите город на букву "{actual_letter}": '
             else:
-                prompt = "Введите город: "
+                # Городов больше нет
+                prompt = "Введите любой неиспользованный город: "
 
             # Синхронизируем экранное состояние перед запросом ввода
             self.ui.mode = "input"
             self.ui.actions = ()
-            self.ui.required_letter = required_letter
+            self.ui.required_letter = actual_letter
             self.ui.message = prompt.rstrip(": ")
             self.ui.actions = ()
             raw = self.ask(prompt)
@@ -194,11 +216,11 @@ class Game:
             # Краевой случай 4: не та буква (проверка актуальна без служебной замены)
             if (
                 not replaced
-                and required_letter
-                and get_first_letter(key) != required_letter
+                and actual_letter
+                and get_first_letter(key) != actual_letter
             ):
                 self.tell(
-                    f'Город должен начинаться на букву "{required_letter}".\n'
+                    f'Город должен начинаться на букву "{actual_letter}".\n'
                     "Введите город ещё раз:"
                 )
                 continue
@@ -392,6 +414,8 @@ class Game:
         # Перед уровнем жизни восстанавливаются, использованные города очищаются
         self.player_lives = level_cfg.player_lives
         self.robot_lives = level_cfg.robot_lives
+        # Очищаем отслеживание городов для нового уровня
+        self.used_cities.clear()
         stats = LevelStats()
         robot = Robot(
             real_cities=self.real_cities,
@@ -424,7 +448,7 @@ class Game:
         if level_number == 1:
             self.tell("")
             self.tell("Обучение.")
-        self.tell("(Команды «выход», «рестарт», «рестарт лвл» доступны в любом месте ввода.)")
+        self.tell("(Команды «выход», «рестарт», «рестарт лвл», «тест игры» доступны в любом месте ввода.)")
 
         required_letter = ""  # первый ход — без ограничения буквы
         finished: Optional[str] = None  # "won" | "lost" | "technical"
@@ -432,6 +456,7 @@ class Game:
         while finished is None:
             city_key, city_display = self.player_move(robot, required_letter)
             robot.mark_used(city_key)
+            self.used_cities.add(city_key)
             stats.moves_used += 1
             self.ui.last_player_city = city_display
             self.ui.moves_used = stats.moves_used
@@ -454,14 +479,17 @@ class Game:
                 )
                 finished = "technical"
                 break
+
+            # Получаем букву, которую фактически использовал робот
+            actual_letter = get_first_letter(answer.normalized)
             self.ui.robot_answer = answer.display
-            self.ui.required_letter = expected_letter
+            self.ui.required_letter = actual_letter
             self.tell(f"Робот: {answer.display}")
 
             choice = self.wait_for_choice(stats)
             if choice == "accuse":
                 over, replacement = self.handle_accusation(
-                    robot, answer, expected_letter, stats
+                    robot, answer, actual_letter, stats
                 )
                 if over:
                     finished = "won" if self.robot_lives <= 0 else "lost"
@@ -469,7 +497,7 @@ class Game:
                 next_city = replacement if replacement is not None else answer
             else:  # accept
                 over, replacement = self.handle_accept(
-                    robot, answer, expected_letter, stats
+                    robot, answer, actual_letter, stats
                 )
                 if over:
                     finished = "lost" if self.player_lives <= 0 else "won"
@@ -493,8 +521,42 @@ class Game:
 
     # ==================== Главный цикл игры ====================
 
+    def show_start_screen(self) -> None:
+        """Показать экран приветствия с правилами и командой «начать»."""
+        self.tell("")
+        self.tell("=" * 50)
+        self.tell("       ГОРОДА ПРОТИВ РОБОТА")
+        self.tell("=" * 50)
+        self.tell("")
+        self.tell("ПРАВИЛА ИГРЫ:")
+        self.tell("• Вы и робот по очереди называете российские города")
+        self.tell("• Каждый следующий город должен начинаться на")
+        self.tell("  последнюю букву предыдущего города")
+        self.tell("• Робот иногда отвечает выдуманными городами")
+        self.tell("• Ваша задача — раскрыть ложь и обвинить робота!")
+        self.tell("• Если робот соврал, а вы не заметили — теряете жизнь")
+        self.tell("• Если ошибочно обвинили честного робота — теряете жизнь")
+        self.tell("")
+        self.tell("Уровней: 10")
+        self.tell("Жизни игрока: 3 на каждый уровень")
+        self.tell("Жизни робота: 1 (уровень 1), 3 (уровни 2-10)")
+        self.tell("")
+        self.tell("КОМАНДЫ:")
+        self.tell("• «начать» — начать игру")
+        self.tell("• «рестарт» — начать игру заново")
+        self.tell("• «рестарт лвл» — перезапустить текущий уровень")
+        self.tell("• «тест игры» — автоматическое тестирование")
+        self.tell("• «выход» — завершить игру")
+        self.tell("")
+        self.tell("=" * 50)
+        self.ui.actions = ("Начать игру", "Введите «начать» для старта")
+        self.ask("Введите «начать» для старта: ")
+
     def run(self) -> None:
         """Полная игра: уровни 1..TOTAL_LEVELS с переходами и финалом."""
+        # Показываем экран приветствия
+        self.show_start_screen()
+
         level = 1
         while level <= config.TOTAL_LEVELS:
             try:

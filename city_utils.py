@@ -1,6 +1,7 @@
 """Утилиты для работы с названиями городов и загрузки данных.
 
-Нормализация, правила последней/первой буквы, загрузка файлов данных.
+Нормализация, правила последней/первой буквы, загрузка файлов данных,
+а также отслеживание доступных городов по буквам.
 Модуль не имеет зависимостей кроме стандартной библиотеки.
 """
 
@@ -92,6 +93,59 @@ def get_first_letter(city_name: str) -> str:
     if first == "ё":
         return "е"
     return first.lower()
+
+
+def count_cities_by_letter(
+    cities: Dict[str, str], used_cities: set[str] | None = None
+) -> Dict[str, int]:
+    """Подсчитать количество доступных городов на каждую букву.
+
+    Аргументы:
+        cities: словарь городов {нормализованное: отображаемое}
+        used_cities: множество уже использованных городов (по умолчанию None)
+
+    Возвращает:
+        Словарь {буква: количество доступных городов на эту букву}
+    """
+    used = used_cities if used_cities is not None else set()
+    counts: Dict[str, int] = {}
+    for key in cities:
+        if key not in used:
+            if key:  # проверяем, что ключ не пустой
+                first = key[0]
+                counts[first] = counts.get(first, 0) + 1
+    return counts
+
+
+def get_available_letter(
+    cities: Dict[str, str],
+    used_cities: set[str],
+    required_letter: str,
+) -> str:
+    """Вернуть доступную букву для хода.
+
+    Если на требуемую букву есть города — возвращает её.
+    Если на требуемую букву городов нет — возвращает любую букву,
+    на которую ещё есть доступные города. Если таких букв нет —
+    возвращает пустую строку.
+
+    Аргументы:
+        cities: словарь городов {нормализованное: отображаемое}
+        used_cities: множество уже использованных городов
+        required_letter: требуемая буква (последняя буква предыдущего города)
+
+    Возвращает:
+        Букву для хода или пустую строку, если городов больше нет.
+    """
+    counts = count_cities_by_letter(cities, used_cities)
+
+    # Если на требуемую букву есть города — используем её
+    if required_letter and counts.get(required_letter, 0) > 0:
+        return required_letter
+
+    # Иначе ищем любую доступную букву
+    available_letters = [letter for letter, count in counts.items() if count > 0]
+    return available_letters[0] if available_letters else ""
 
 
 def _read_lines(path: Path) -> list[str]:

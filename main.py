@@ -26,7 +26,7 @@ def main() -> int:
     args = parse_args()
 
     from city_utils import load_game_data
-    from game import ExitGame, Game, RestartGame
+    from game import ExitGame, Game, RestartGame, AutoTest, StartGame
 
     def run_game() -> int:
         """Загрузить данные и запустить игру в выбранном режиме."""
@@ -48,12 +48,10 @@ def main() -> int:
                 pass
             except ExitGame:
                 pass
+            except StartGame:
+                pass
             return 0
 
-        print("Добро пожаловать в игру «Города против робота»!")
-        print("Правила простые: называйте российский город, а робот продолжит")
-        print("игру по последней букве. Но иногда робот будет врать — следите за ним!")
-        print("(Совет: для экранного интерфейса запускайте python main.py --curses)")
         try:
             game.run()
         except (EOFError, KeyboardInterrupt):
@@ -62,6 +60,9 @@ def main() -> int:
         except ExitGame:
             # Вежливый выход уже напечатан в game.ask
             pass
+        except StartGame:
+            # Экран приветствия уже показан
+            pass
         return 0
 
     try:
@@ -69,6 +70,12 @@ def main() -> int:
     except RestartGame:
         # Полный перезапуск: загружаем данные заново и запускаем сначала
         return run_game()
+    except AutoTest:
+        # Запуск автотестирования
+        from auto_test import run_auto_test
+        real_cities, fake_cities = load_game_data()
+        run_auto_test(real_cities=real_cities, fake_cities=fake_cities)
+        return 0
 
 
 if __name__ == "__main__":

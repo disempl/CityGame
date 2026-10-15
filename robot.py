@@ -70,6 +70,22 @@ class Robot:
         """Аннулировать использование названия (например, при снятии фейка)."""
         self.used_names.discard(normalized)
 
+    def available_letters(self) -> Dict[str, int]:
+        """Подсчитать количество доступных городов на каждую букву."""
+        from city_utils import count_cities_by_letter
+        return count_cities_by_letter(self.real_cities, self.used_names)
+
+    def get_available_letter(self, required_letter: str) -> str:
+        """Вернуть доступную букву для хода.
+
+        Если на требуемую букву есть города — возвращает её.
+        Если на требуемую букву городов нет — возвращает любую букву,
+        на которую ещё есть доступные города. Если таких букв нет —
+        возвращает пустую строку.
+        """
+        from city_utils import get_available_letter
+        return get_available_letter(self.real_cities, self.used_names, required_letter)
+
     # ---------- Выбор честного ответа ----------
 
     def choose_honest(self, letter: str) -> Optional[RobotAnswer]:
@@ -173,6 +189,8 @@ class Robot:
         Возвращает None, если даже служебная замена невозможна
         (реальные города закончились) — игра обработает это отдельно.
         При лжи сначала пробуем готовый фейк из файла, затем генерируем.
+        Если городов на нужную букву нет — автоматически используем
+        любую доступную букву.
         """
         if should_lie:
             fakes = self.available_fakes(letter) if letter else []
@@ -183,7 +201,16 @@ class Robot:
                     display=self.fake_cities[key], normalized=key, is_fake=True
                 )
             return self.generate_fake(letter)
-        return self.choose_honest(letter)
+
+        # Для честного ответа используем систему отслеживания букв
+        from city_utils import get_available_letter
+
+        actual_letter = get_available_letter(
+            self.real_cities, self.used_names, letter
+        )
+        if not actual_letter:
+            return None
+        return self.choose_honest(actual_letter)
 
 
 def calculate_should_lie(
