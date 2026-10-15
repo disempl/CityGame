@@ -193,8 +193,8 @@ class CursesUI:
             y += 1
 
         # Нижняя панель: доступные действия (или подсказка про «выход»)
-        actions_top = max_y - 3
-        self._box(actions_top, 0, max_y - 1, width)
+        actions_top = max_y - 5
+        self._box(actions_top, 0, max_y - 3, width)
         ay = actions_top + 1
         if state.actions:
             for a in state.actions:
@@ -203,10 +203,10 @@ class CursesUI:
                 self._safe_addstr(ay, 2, a[:width - 4])
                 ay += 1
         else:
-            self._safe_addstr(ay, 2, 'Команда "выход" — завершить игру'[:width - 4],
-                              self.colors["cyan"])
+            hint = 'Команды: "выход" — завершить, "рестарт" — заново, "рестарт лвл" — уровень'[:width - 4]
+            self._safe_addstr(ay, 2, hint, self.colors["cyan"])
 
-        # Строка ввода — самая нижняя
+        # Строка ввода — под нижней панелью
         self._safe_addstr(max_y - 1, 0, state.prompt[:width - 2], self.colors["bold"])
         self.stdscr.move(max_y - 1, min(len(state.prompt) + 1, max_x - 2))
         self.stdscr.refresh()
@@ -315,7 +315,7 @@ class CursesUI:
                 buf = buf[:pos] + buf[pos + 1:]
                 draw_input()
                 continue
-            if ch == curses.ascii.ESC:
+            if ch == 27:
                 return ""  # Esc очищает строку
             if ch >= 32:
                 symbol = chr(ch)
@@ -361,7 +361,7 @@ def main_curses(game: "Game") -> None:
     Корректно обрабатывает выход и восстанавливает терминал через
     curses.wrapper; при слишком маленьком окне — понятное сообщение.
     """
-    from game import ExitGame
+    from game import ExitGame, RestartGame
 
     def session(stdscr: "curses._Windows") -> None:
         curses.curs_set(0)
@@ -393,6 +393,9 @@ def main_curses(game: "Game") -> None:
         except ExitGame:
             # Вежливый выход по команде «выход» или Ctrl+C/EOF
             finished_message = "Игра завершена."
+        except RestartGame:
+            # Полный перезапуск игры
+            raise
         except KeyboardInterrupt:
             finished_message = "Игра завершена."
         # Финальный кадр с кратким уведомлением об выходе

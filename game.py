@@ -15,8 +15,10 @@ from city_utils import get_first_letter, get_next_letter, normalize_city_name
 from robot import Robot, RobotAnswer, calculate_should_lie
 from ui_state import UiState
 
-# Служебная команда выхода (регистр не важен)
+# Служебные команды (регистр не важен)
 EXIT_COMMAND = "выход"
+RESTART_COMMAND = "рестарт"
+RESTART_LEVEL_COMMAND = "рестарт лвл"
 
 REPLACEMENT_MESSAGE = (
     "Доступных городов на нужную букву нет. Использована служебная замена буквы."
@@ -25,6 +27,14 @@ REPLACEMENT_MESSAGE = (
 
 class ExitGame(Exception):
     """Исключение корректного выхода из игры из любого места ожидания ввода."""
+
+
+class RestartGame(Exception):
+    """Исключение для полного перезапуска игры."""
+
+
+class RestartLevel(Exception):
+    """Исключение для перезапуска текущего уровня."""
 
 
 @dataclass
@@ -114,9 +124,16 @@ class Game:
             if self.strict_inputs:
                 raise ExitGame
             return ""
-        if value.strip().lower() == EXIT_COMMAND:
+        normalized = value.strip().lower()
+        if normalized == EXIT_COMMAND:
             self.tell("Игра завершена.")
             raise ExitGame
+        if normalized == RESTART_COMMAND:
+            self.tell("Полный перезапуск игры.")
+            raise RestartGame
+        if normalized == RESTART_LEVEL_COMMAND:
+            self.tell("Перезапуск текущего уровня.")
+            raise RestartLevel
         return value if value is not None else ""
 
     # ==================== Ход игрока ====================
@@ -407,10 +424,7 @@ class Game:
         if level_number == 1:
             self.tell("")
             self.tell("Обучение.")
-            self.tell("Первые три ответа робота будут честными.")
-            self.tell("Начиная с 4-го ответа он может солгать.")
-            self.tell("Если вы не заметите ложь, вы потеряете жизнь.")
-        self.tell("(Команда «выход» доступна в любом месте ввода.)")
+        self.tell("(Команды «выход», «рестарт», «рестарт лвл» доступны в любом месте ввода.)")
 
         required_letter = ""  # первый ход — без ограничения буквы
         finished: Optional[str] = None  # "won" | "lost" | "technical"
@@ -483,7 +497,11 @@ class Game:
         """Полная игра: уровни 1..TOTAL_LEVELS с переходами и финалом."""
         level = 1
         while level <= config.TOTAL_LEVELS:
-            result = self.play_level(level)
+            try:
+                result = self.play_level(level)
+            except RestartLevel:
+                # Перезапуск текущего уровня — просто продолжаем цикл
+                continue
             # Накопление общей статистики
             self.total_stats.moves_used += result.stats.moves_used
             self.total_stats.robot_lies += result.stats.robot_lies
