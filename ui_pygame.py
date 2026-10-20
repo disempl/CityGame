@@ -29,7 +29,11 @@ import pygame
 import os
 
 from ui_state import UiState, CRT
-from atmosphere import TypewriterState, play_key_click, draw_crt_screen
+from atmosphere import (
+    TypewriterState, draw_crt_screen, load_sounds, play_sound, stop_all, play_key_click,
+    play_tube_flicker, play_tune_in, play_switch,
+    play_success, play_error, play_level_up,
+)
 
 if TYPE_CHECKING:
     from game import Game
@@ -150,22 +154,23 @@ def _heart(lives: int) -> str:
 
 
 def _gear(lives: int) -> str:
-    return "⚙" * max(0, lives) + "░" * max(0, 3 - lives)
+    """Жизни робота — ASCII: R=жив, r=потерян."""
+    return "R" * max(0, lives) + "r" * max(0, 3 - lives)
 
 
 # ==================== Стартовые экраны ====================
 
 def _draw_boot_screen(surf, boot_timer: float):
-    """Boot sequence — BIOS загрузка."""
+    """Boot sequence — BIOS загрузка с приглашением Enter."""
     font_b = font_cache(FONT_SIZE_BODY)
     font_s = font_cache(FONT_SIZE_SMALL)
 
     boot_lines = [
         ("BIOS v2.047 — БЮРО КОНТРОЛЯ МОНИТОР МТ-12", CRT.GREEN, 0),
-        ("ЗАГРУЗКА СИСТЕМЫ...", CRT.GREEN_DIM, 300),
-        ("ИНИЦИАЛИЗАЦИЯ МОДУЛЕЙ... OK", CRT.GREEN_DARK, 600),
-        ("ЗАГРУЗКА БАЗЫ ГОРОДОВ... 12847 записей", CRT.GREEN_DIM, 900),
-        ("СИСТЕМА ГОТОВА.", CRT.GREEN, 1200),
+        ("ЗАГРУЗКА СИСТЕМЫ...", CRT.GREEN_DIM, 400),
+        ("ИНИЦИАЛИЗАЦИЯ МОДУЛЕЙ... OK", CRT.GREEN_DARK, 800),
+        ("ЗАГРУЗКА БАЗЫ ГОРОДОВ... 12847 записей", CRT.GREEN_DIM, 1200),
+        ("СИСТЕМА ГОТОВА.", CRT.GREEN, 1800),
     ]
 
     x = TERMINAL_MARGIN
@@ -175,6 +180,13 @@ def _draw_boot_screen(surf, boot_timer: float):
             continue
         _draw_text(surf, text, color, x, y, font_b)
         y += LINE_HEIGHT
+
+    # Приглашение нажать Enter — показываем после полной загрузки
+    if boot_timer >= 2400:
+        blink_on = (int(boot_timer / 500) % 2) == 0
+        prompt = "[ НАЖМИТЕ ENTER ДЛЯ ПРОДОЛЖЕНИЯ ]"
+        color = CRT.GREEN if blink_on else CRT.GREEN_DIM
+        _draw_text(surf, prompt, color, x, y + 10, font_s)
 
 
 def _draw_menu(surf, menu_index: int):
@@ -277,13 +289,13 @@ def _draw_hud_panel(surf, state: UiState):
     title = f"▌ УРОВЕНЬ {state.level} — ТЕРМИНАЛ ИНСПЕКТОРА ▌"
     _draw_text(surf, title, CRT.GREEN, panel_x + 15, panel_y + 8, font_h)
 
-    # Цель
+    # Цель (опущена на 15px)
     target_text = f"ЦЕЛЬ: {state.moves_used}/{state.target_moves} ходов"
-    _draw_text(surf, target_text, CRT.GREEN_DARK, panel_x + 15, panel_y + 36, font_s)
+    _draw_text(surf, target_text, CRT.GREEN_DARK, panel_x + 15, panel_y + 51, font_s)
 
-    # Жизни
+    # Жизни (опущена на 15px)
     lives_text = f"ИНСПЕКТОР: {_heart(state.player_lives)}  │  РОБОТ: {_gear(state.robot_lives)}"
-    _draw_text(surf, lives_text, CRT.GREEN, panel_x + 400, panel_y + 36, font_s)
+    _draw_text(surf, lives_text, CRT.GREEN, panel_x + 400, panel_y + 51, font_s)
 
 
 # ==================== Центральная зона ====================
@@ -638,6 +650,10 @@ def pygame_render(state: UiState, surf, fonts: dict):
     if state.mode == "start":
         return
 
+    # Случайное мерцание лампового экрана (шанс ~3% на кадр)
+    if random.random() < 0.03:
+        play_tube_flicker()
+
     # 1. HUD-панель
     _draw_hud_panel(surf, state)
 
@@ -676,11 +692,11 @@ class PygameInputAdapter:
     def _check_sounds(self):
         ui = self.state
         if ui.robot_state == "lie_exposed" and self._prev_robot_state != "lie_exposed":
-            atmosphere.play_sound("success", 0.6)
+            play_sound("success", 0.6)
         if ui.robot_state == "player_error" and self._prev_robot_state != "player_error":
-            atmosphere.play_sound("error", 0.5)
+            play_sound("error", 0.5)
         if ui.player_lives < self._prev_player_lives:
-            atmosphere.play_sound("life_loss", 0.5)
+            play_sound("life_loss", 0.5)
 
     def _update_typewriter(self, dt):
         """Обновить typewriter для ответа робота."""
@@ -697,6 +713,11 @@ class PygameInputAdapter:
     def _render_frame(self):
         self._check_sounds()
         self._update_typewriter(16.0)
+        
+        # Звук переключения при смене фазы
+        if self._prev_mode != self.state.mode and self._prev_mode != "":
+            play_switch()
+        
         pygame_render(self.state, self.screen, self.fonts)
         pygame.display.flip()
         self._prev_robot_state = self.state.robot_state
@@ -775,10 +796,11 @@ def pygame_session(game):
     from game import ExitGame, RestartGame, AutoTest, StartGame
 
     pygame.init()
-    atmosphere.load_sounds()
-    atmosphere.play_sound("boot", 0.4)
+    load_sounds()
+    play_sound("boot", 0.4)
     pygame.time.delay(300)
-    atmosphere.play_sound("crt_hum", 0.15, loop=True)
+    play_sound("tune_in", 0.15)  # настройка CRT после загрузки
+    play_sound("crt_hum", 0.075, loop=True)  # тише на 50% (было 0.15)
 
     # Кэш шрифтов
     font_cache(FONT_SIZE_TITLE)
@@ -811,7 +833,7 @@ def pygame_session(game):
                 sys.exit(0)
 
             if event.type == pygame.KEYDOWN:
-                if phase == "boot" and event.key == pygame.K_RETURN:
+                if phase == "boot" and event.key == pygame.K_RETURN and boot_timer >= 2400:
                     phase = "menu"
                 elif phase == "menu":
                     if event.key == pygame.K_UP:
@@ -851,24 +873,32 @@ def pygame_session(game):
     game.print_fn = lambda text: None  # вывод через UI
 
     finished = ""
+    # Счётчик для случайных звуков переключения
+    _switch_counter = 0
+
     try:
         game.run()
         finished = "ИГРА ЗАВЕРШЕНА."
     except ExitGame:
+        play_switch()  # звук выключения
         finished = "ИГРА ЗАВЕРШЕНА."
     except StartGame:
+        play_tune_in()  # настройка при старте
         game._start_done = True
         game.run()
         finished = "ИГРА ЗАВЕРШЕНА."
     except RestartGame:
+        play_switch()  # звук перезапуска
         raise
     except AutoTest:
         raise
 
     # === ФИНАЛЬНЫЙ ЭКРАН ===
     if finished == "ПОЗДРАВЛЯЕМ!":
+        play_level_up()  # звук победы (из atmosphere)
         _draw_victory(screen, game.total_stats)
     elif finished == "УРОВЕНЬ ПРОИГРАН.":
+        play_error()  # звук поражения (из atmosphere)
         _draw_level_lost(screen, game.ui, game.total_stats)
     else:
         screen.fill(CRT.BG)
@@ -890,7 +920,7 @@ def pygame_session(game):
         clock.tick(60)
 
     pygame.quit()
-    atmosphere.stop_all()
+    stop_all()
 
 
 # ==================== Экспорт для main.py ====================

@@ -99,6 +99,43 @@ def make_key_click() -> 'pygame.mixer.Sound':
     ) * 0.3)  # * 0.3 — приглушаем amplitude
 
 
+def make_tube_flicker() -> 'pygame.mixer.Sound':
+    """Звук мерцания лампового экрана (ламповый треск/шипение).
+
+    Короткий шумовой всплеск с лёгким свистом, имитирует нестабильность
+    электронно-лучевой трубки при мерцании подсветки.
+    """
+    return _make_sound(0.25, lambda t: (
+        random.uniform(-0.04, 0.04) * math.exp(-8 * t)  # шумовой хвост
+        + math.sin(2 * math.pi * 2800 * t) * 0.02 * math.exp(-12 * t)  # свист
+        + math.sin(2 * math.pi * 4200 * t) * 0.01 * math.exp(-15 * t)  # писк
+    ) * (t < 0.25))
+
+
+def make_tune_in() -> 'pygame.mixer.Sound':
+    """Звук наводки/настройки CRT-изображения.
+
+    Тихий нарастающий свип-тон, как при фокусировке электронного луча
+    на старом мониторе. Имитирует «настройка изображения».
+    """
+    return _make_sound(0.8, lambda t: (
+        math.sin(2 * math.pi * (800 + 2000 * t) * t) * 0.03 * (t < 0.8)  # восходящий свип
+        + math.sin(2 * math.pi * 1200 * t) * 0.015 * (t < 0.6)  # субгармоника
+    ) * math.exp(-1.5 * t))
+
+
+def make_switch() -> 'pygame.mixer.Sound':
+    """Звук переключения — щелчок релейного модуля.
+
+    Короткий металлический щелчок, как при переключении контактов
+    релейной панели терминала.
+    """
+    return _make_sound(0.05, lambda t: (
+        (1.0 - 20.0 * t) * math.exp(-40 * t) * (t < 0.05)  # щелчок
+        + math.sin(2 * math.pi * 3500 * t) * 0.03 * math.exp(-60 * t) * (t < 0.05)  # металлический звон
+    ))
+
+
 # ==================== Кэш звуков ====================
 
 _sounds: dict[str, pygame.mixer.Sound | None] = {}
@@ -110,6 +147,9 @@ def load_sounds(mixer_module: Optional[object] = None) -> None:
         "crt_hum": make_crt_hum,
         "click": make_click,
         "key_click": make_key_click,
+        "tube_flicker": make_tube_flicker,
+        "tune_in": make_tune_in,
+        "switch": make_switch,
         "error": make_error,
         "success": make_success,
         "life_loss": make_life_loss,
@@ -172,6 +212,21 @@ def stop_all() -> None:
 def play_key_click() -> None:
     """Воспроизвести тихий клик клавиши для эффекта печати."""
     play_sound("key_click", 0.08)
+
+
+def play_tube_flicker() -> None:
+    """Воспроизвести звук мерцания лампового экрана."""
+    play_sound("tube_flicker", 0.15)
+
+
+def play_tune_in() -> None:
+    """Воспроизвести звук настройки CRT-изображения."""
+    play_sound("tune_in", 0.2)
+
+
+def play_switch() -> None:
+    """Воспроизвести звук переключения релейного модуля."""
+    play_sound("switch", 0.12)
 
 
 # ==================== CRT-визуальные эффекты ====================
