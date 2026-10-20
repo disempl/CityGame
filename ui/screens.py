@@ -12,7 +12,7 @@ from ui.theme import (
     SELECTED_BG, SELECTED_TEXT,
     get_font,
 )
-from ui.widgets import ActionRowGroup, LivesBar, RobotFace, draw_thin_divider
+from ui.widgets import ActionRowGroup, ActionRow, LivesBar, RobotFace, draw_thin_divider
 from ui.crt_effects import CRTEffects
 
 
