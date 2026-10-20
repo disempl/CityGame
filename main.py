@@ -68,9 +68,9 @@ def main() -> int:
 
         if args.pygame:
             # Pygame-режим: графический интерфейс
-            from ui_pygame import pygame_session
+            from ui.pygame_crt import pygame_session_crt
             try:
-                pygame_session(game)
+                pygame_session_crt(game)
             except KeyboardInterrupt:
                 pass
             except ExitGame:
