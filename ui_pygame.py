@@ -18,11 +18,6 @@ import pygame
 import os
 
 from ui_state import UiState, CRT
-from atmosphere import (
-    TypewriterState, load_sounds,
-    play_sound, stop_all, play_key_click,
-    play_tube_flicker, play_tune_in, play_switch,
-)
 
 if TYPE_CHECKING:
     from game import Game
