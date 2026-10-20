@@ -3,7 +3,7 @@
 """
 
 import pygame
-from ui.theme import WINDOW_WIDTH, WINDOW_HEIGHT, PHOSPHOR_GREEN, PHOSPHOR_DIM, get_font
+from ui.theme import PHOSPHOR_GREEN, PHOSPHOR_DIM, get_font
 
 
 class TerminalInput:
@@ -23,6 +23,10 @@ class TerminalInput:
         self.cursor_visible = True
         self.cursor_timer = 0
         self.cursor_interval = 520  # мс
+        # Терминальная сетка: 80x25 символов
+        self.term_margin_x = 30
+        self.term_margin_y = 20
+        self.term_line_height = 28
 
     def __call__(self, prompt: str) -> str:
         """Вызывается game.py для получения ввода.
@@ -77,17 +81,31 @@ class TerminalInput:
                         if self.sound_manager:
                             self.sound_manager.play_key_press()
 
-            # Отрисовка
+            # Отрисовка — терминальный стиль, текст слева
             self.screen.fill((5, 5, 5))
 
-            # Prompt + текст + курсор
+            # Промпт + текст + курсор
             cursor = "_" if self.cursor_visible else " "
             display = prompt + " " + text + cursor
 
-            surf = self.font.render(display, True, PHOSPHOR_GREEN)
-            x = WINDOW_WIDTH // 2 - surf.get_width() // 2
-            y = WINDOW_HEIGHT - 80
-            self.screen.blit(surf, (x, y))
+            # Перенос длинных строк как в терминале (макс 80 символов)
+            max_chars = 80
+            lines = []
+            current_line = ""
+            for ch in display:
+                if len(current_line) < max_chars:
+                    current_line += ch
+                else:
+                    lines.append(current_line)
+                    current_line = ch
+            if current_line:
+                lines.append(current_line)
+
+            y = self.term_margin_y
+            for line in lines:
+                surf = self.font.render(line, True, PHOSPHOR_GREEN)
+                self.screen.blit(surf, (self.term_margin_x, y))
+                y += self.term_line_height
 
             # Мигание курсора
             self.cursor_timer += 16.67  # ~60fps
@@ -104,6 +122,9 @@ class TerminalInput:
         selected = 0  # 0 = первое действие, 1 = второе
         running = True
         result = ""
+
+        # Разделяем промпт на строки
+        prompt_lines = prompt.split("\n") if "\n" in prompt else [prompt]
 
         while running:
             for event in pygame.event.get():
@@ -133,8 +154,34 @@ class TerminalInput:
                             self.sound_manager.play_confirm()
                         running = False
 
-            # Отрисовка
-            self._draw_menu(prompt, selected)
+            # Отрисовка — терминальный стиль
+            self.screen.fill((5, 5, 5))
+
+            y = self.term_margin_y
+
+            # Промпт
+            for line in prompt_lines:
+                surf = self.font.render(line, True, PHOSPHOR_DIM)
+                self.screen.blit(surf, (self.term_margin_x, y))
+                y += self.term_line_height
+
+            y += 10  # отступ после промпта
+
+            # Опции меню
+            options = ["ПРИНЯТЬ (1)", "ОБВИНИТЬ РОБОТА (2)"]
+            for i, option in enumerate(options):
+                if i == selected:
+                    color = (5, 5, 5)  # SELECTED_TEXT
+                    prefix = "> "
+                else:
+                    color = PHOSPHOR_DIM
+                    prefix = "  "
+
+                opt_text = prefix + option
+                surf = self.font.render(opt_text, True, color)
+                self.screen.blit(surf, (self.term_margin_x, y))
+                y += self.term_line_height
+
             pygame.display.flip()
 
         return result
@@ -195,13 +242,15 @@ class TerminalInput:
                     elif event.key == pygame.K_ESCAPE:
                         return "no"
 
-            # Отрисовка
+            # Отрисовка — терминальный стиль
             self.screen.fill((5, 5, 5))
 
+            y = self.term_margin_y
+
             # Заголовок
-            title_surf = get_font(36).render(prompt, True, (255, 180, 0))
-            tx = WINDOW_WIDTH // 2 - title_surf.get_width() // 2
-            self.screen.blit(title_surf, (tx, WINDOW_HEIGHT // 2 - 60))
+            title_surf = get_font(28).render(prompt, True, (255, 180, 0))
+            self.screen.blit(title_surf, (self.term_margin_x, y))
+            y += 40
 
             # Опции
             options = ["ДА", "НЕТ"]
@@ -215,8 +264,8 @@ class TerminalInput:
 
                 opt_text = prefix + opt
                 surf = self.font.render(opt_text, True, color)
-                ox = WINDOW_WIDTH // 2 - surf.get_width() // 2
-                self.screen.blit(surf, (ox, WINDOW_HEIGHT // 2 + 10 + i * 35))
+                self.screen.blit(surf, (self.term_margin_x, y))
+                y += self.term_line_height
 
             pygame.display.flip()
 
