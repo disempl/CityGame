@@ -16,6 +16,8 @@ from city_utils import get_first_letter, get_next_letter, normalize_city_name, g
 from robot import Robot, RobotAnswer, calculate_should_lie
 from ui_state import UiState
 
+logger = logging.getLogger(__name__)
+
 # Длительности эффектов интерфейса (в кадрах)
 FLASH_FRAMES = 15
 SHAKE_FRAMES = 9

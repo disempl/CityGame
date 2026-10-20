@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "skills": {
+    "bundled:code-reviewer": {
+      "dirName": "code-reviewer",
+      "marketplaceVersion": "0.1.0"
+    }
+  }
+}

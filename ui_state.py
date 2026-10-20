@@ -76,7 +76,7 @@ GOOD_FLASH = "good"   # успешное действие игрока (ложь
 BAD_FLASH = "bad"     # ошибка игрока (неверное обвинение)
 
 # Длительности эффектов по умолчанию (в кадрах интерфейса)
-DEFAULT_FLASH_FRAMES = 15
+DEFAULT_FLASH_FRAMES = 12
 DEFAULT_SHAKE_FRAMES = 9
 DEFAULT_BLINK_FRAMES = 15
 
