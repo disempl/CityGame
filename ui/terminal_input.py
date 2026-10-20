@@ -1,56 +1,86 @@
 """
 Терминальный ввод: ввод города с мигающим курсором, поддержка русского текста.
 
-TerminalInput работает в паре с pygame_crt.py:
-- TerminalInput.__call__ заполняет input_event и ждёт
-- pygame_crt.py обрабатывает pygame-события и возвращает результат
+TerminalInput обрабатывает ввод через pygame-события.
+__call__ заполняет буфер и ждёт threading.Event.
+pygame_crt.py обрабатывает события и устанавливает Event.
 """
 
-import pygame
+import threading
 
 
 class TerminalInput:
     """Адаптер ввода для Pygame-режима.
 
-    Работает с pygame_crt.py через input_event.
-    TerminalInput.__call__ заполняет input_event и блокируется.
-    pygame_crt.py обрабатывает pygame-события и возвращает результат.
+    pygame_crt.py:
+    1. Вызывает __call__(prompt) — TerminalInput устанавливает _waiting
+    2. Вызывает process_events() — обрабатывает pygame события
+    3. Когда Enter нажат — устанавливает result и event.set()
+    4. __call__ разблокируется и возвращает result
     """
 
     def __init__(self, screen, sound_manager=None):
         self.screen = screen
         self.sound_manager = sound_manager
-        self._input_event = None
+        self._prompt = ""
+        self._text = ""
+        self._result = ""
+        self._waiting = False
+        self._event = threading.Event()
 
-    def set_input_event(self, input_event):
-        """Установить event-объект от pygame_crt.py."""
-        self._input_event = input_event
+    def set_prompt(self, prompt: str):
+        """Установить промпт для ввода."""
+        self._prompt = prompt
+        self._text = ""
+        self._result = ""
+        self._waiting = True
+        self._event.clear()
+
+    def process_events(self):
+        """Обработать pygame события. Возвращает True если ввод завершён."""
+        if not self._waiting:
+            return False
+
+        import pygame
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                self._waiting = False
+                self._event.set()
+                return True
+
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_RETURN:
+                    if self.sound_manager:
+                        self.sound_manager.play_confirm()
+                    self._result = self._text.strip()
+                    self._waiting = False
+                    self._event.set()
+                    return True
+                elif event.key == pygame.K_BACKSPACE:
+                    if self._text:
+                        self._text = self._text[:-1]
+                        if self.sound_manager:
+                            self.sound_manager.play_key_delete()
+                elif event.key == pygame.K_ESCAPE:
+                    self._result = ""
+                    self._waiting = False
+                    self._event.set()
+                    return True
+                elif event.unicode and len(event.unicode) == 1:
+                    self._text += event.unicode
+                    if self.sound_manager:
+                        self.sound_manager.play_key_press()
+
+        return False
 
     def __call__(self, prompt: str) -> str:
-        """Вызывается game.py для получения ввода.
+        """Вызывается game.py для получения ввода."""
+        self.set_prompt(prompt)
+        # Ждём пока pygame_crt обработает события
+        self._event.wait()
+        return self._result
 
-        Устанавливает prompt в input_event и ждёт результата.
-        """
-        ie = self._input_event
-        if ie is None:
-            # Fallback для тестов
-            return prompt
-
-        ie.prompt = prompt
-        ie.text = ""
-        ie.waiting = True
-        ie.enter = False
-        ie.escape = False
-
-        # Ждём пока pygame_crt нажмёт Enter/Escape
-        ie.event.wait()
-
-        if ie.escape:
-            ie.waiting = False
-            return ""
-        if ie.enter:
-            ie.waiting = False
-            return ie.result
-
-        ie.waiting = False
-        return ie.result
+    def is_waiting(self):
+        """Проверяем, ждём ли мы ввод."""
+        return self._waiting
