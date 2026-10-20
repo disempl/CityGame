@@ -7,7 +7,7 @@ import random
 import pygame
 from ui.theme import (
     WINDOW_WIDTH, WINDOW_HEIGHT,
-    BEZEL_COLOR, BEZEL_INNER,
+    BEZEL_COLOR, BEZEL_INNER, BEZEL_THICKNESS,
     PHOSPHOR_DIM, GLOW_ALPHA,
     PHOSPHOR_GREEN,
 )

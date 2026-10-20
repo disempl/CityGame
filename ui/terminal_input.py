@@ -3,7 +3,7 @@
 """
 
 import pygame
-from ui.theme import WINDOW_WIDTH, PHOSPHOR_GREEN, PHOSPHOR_DIM, get_font
+from ui.theme import WINDOW_WIDTH, WINDOW_HEIGHT, PHOSPHOR_GREEN, PHOSPHOR_DIM, get_font
 
 
 class TerminalInput:
