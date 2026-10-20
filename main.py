@@ -2,9 +2,18 @@
 
 Запуск обычного (потокового) режима:   python main.py
 Запуск экранного curses-режима:         python main.py --curses  (или -c)
+Запуск Pygame-режима:                   python main.py --pygame  (или -p)
 """
 
 import argparse
+import logging
+
+# Базовая настройка логирования — доступна в console/curses/pygame режимах
+logging.basicConfig(
+    level=logging.WARNING,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    datefmt="%H:%M:%S",
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -37,8 +46,8 @@ def main() -> int:
         """Загрузить данные и запустить игру в выбранном режиме."""
         try:
             real_cities, fake_cities = load_game_data()
-        except SystemExit as error:
-            # Понятная ошибка о файле данных уже содержится в сообщении
+        except Exception as error:
+            # DataLoadError (и другие) — понятная ошибка о файле данных
             print(error)
             return 1
 

@@ -5,9 +5,12 @@
 Модуль не имеет зависимостей кроме стандартной библиотеки.
 """
 
+import logging
 import re
 from pathlib import Path
 from typing import Dict, Tuple
+
+logger = logging.getLogger(__name__)
 
 # Символы, которые пропускаем в конце последнего слова при расчёте буквы-правила
 PROBLEM_ENDINGS = ("ь", "ъ", "ы", "й")
@@ -173,25 +176,29 @@ def _build_mapping(display_names: list[str]) -> Dict[str, str]:
     return mapping
 
 
+class DataLoadError(RuntimeError):
+    """Ошибка загрузки данных из файлов (файл не найден, повреждён, пуст)."""
+
+
 def load_cities(cities_path: Path = CITIES_FILE) -> Dict[str, str]:
     """Загрузить реальные города.
 
-    Если файл отсутствует или пуст — поднимаем SystemExit с понятной ошибкой.
+    Поднимает DataLoadError, если файл отсутствует или пуст.
     """
     if not cities_path.exists():
-        raise SystemExit(
-            f"Ошибка: файл с городами не найден: {cities_path}. "
+        raise DataLoadError(
+            f"Файл с городами не найден: {cities_path}. "
             "Проверьте наличие файла data/cities_ru.txt."
         )
     try:
         names = _read_lines(cities_path)
     except UnicodeDecodeError:
-        raise SystemExit(
-            f"Ошибка: файл {cities_path} не является текстовым файлом в кодировке UTF-8."
+        raise DataLoadError(
+            f"Файл {cities_path} не является текстовым файлом в кодировке UTF-8."
         )
     if not names:
-        raise SystemExit(
-            f"Ошибка: файл {cities_path} не содержит ни одного города. "
+        raise DataLoadError(
+            f"Файл {cities_path} не содержит ни одного города. "
             "Добавьте города в формате: один город на строку."
         )
     return _build_mapping(names)

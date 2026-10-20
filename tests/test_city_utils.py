@@ -112,14 +112,16 @@ class TestLoading(unittest.TestCase):
         self.assertEqual(len(cities), 2)
 
     def test_missing_cities_file_exits_with_error(self) -> None:
-        with self.assertRaises(SystemExit) as ctx:
+        from city_utils import DataLoadError
+        with self.assertRaises(DataLoadError) as ctx:
             load_cities(self.root / "нет_такого.txt")
         self.assertIn("не найден", str(ctx.exception))
 
     def test_empty_cities_file_exits_with_error(self) -> None:
+        from city_utils import DataLoadError
         path = self.root / "cities.txt"
         path.write_text("# только комментарий\n\n", encoding="utf-8")
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(DataLoadError):
             load_cities(path)
 
     def test_missing_fakes_is_not_error(self) -> None:

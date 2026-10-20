@@ -1,19 +1,22 @@
 """Игровой цикл «Города против робота»: уровни, жизни, обвинения, статистика.
 
-Ядро игры НЕ печатает текст напрямую: все сообщения идут через self.tell(),
+Ядро игры НЕ печатает текст напрямую: все сообщения идут через self._output(),
 а состояние экрана обновляется через self.ui (UiState). Интерфейс
 (обычный консольный или curses-экранный) подписан на эти каналы.
 Игровая механика от этого не меняется.
 """
 
+import logging
 import random
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Callable, Literal, Optional
 
 import config
 from city_utils import get_first_letter, get_next_letter, normalize_city_name, count_cities_by_letter, get_available_letter
 from robot import Robot, RobotAnswer, calculate_should_lie
-from ui_state import UiState
+from ui_state import UiState, CRT
+
+logger = logging.getLogger(__name__)
 
 # Служебные команды (регистр не важен)
 EXIT_COMMAND = "выход"
@@ -83,7 +86,8 @@ class Game:
     total_stats: LevelStats = field(default_factory=LevelStats)
 
     def __post_init__(self) -> None:
-        self.rng: random.Random = random.Random(config.RANDOM_SEED)
+        seed = config.RANDOM_SEED if config.RANDOM_SEED is not None else None
+        self.rng: random.Random = random.Random(seed)
         self.player_lives: int = config.PLAYER_LIVES
         self.robot_lives: int = config.LEVEL_1_ROBOT_LIVES
         self.level_config: config.LevelConfig = config.get_level_config(1)
@@ -95,8 +99,25 @@ class Game:
         self.ui: UiState = UiState()
         # Отслеживание использованных городов для системы подсказок
         self.used_cities: set[str] = set()
+        logger.info("Игра инициализирована. RANDOM_SEED=%s", config.RANDOM_SEED)
 
     # ==================== Канал сообщений ====================
+
+    def _output(self, text: str) -> None:
+        """Единый канал вывода: печатает текст через print_fn."""
+        if text:
+            self.print_fn(text)
+        logger.debug("[%s] %s", "LVL%d" % self.level_config.number, text)
+
+    def _sync_ui(self) -> None:
+        """Синхронизировать экранное состояние с текущими параметрами уровня."""
+        ui = self.ui
+        ui.level = self.level_config.number
+        ui.target_moves = self.level_config.target_moves
+        ui.player_lives = max(0, self.player_lives)
+        ui.max_player_lives = self.level_config.player_lives
+        ui.robot_lives = max(0, self.robot_lives)
+        ui.max_robot_lives = self.level_config.robot_lives
 
     def tell(self, text: str) -> None:
         """Единый канал вывода ядра: печатает через print_fn и обновляет UI.
@@ -105,20 +126,15 @@ class Game:
         печатать ли текст в поток (обычный режим) или показывать его
         на экране как сообщение/лог (экранный режим).
         """
-        self.print_fn(text)
-        # Синхронизируем экранное состояние с текущими параметрами уровня.
-        ui = self.ui
-        ui.level = self.level_config.number
-        ui.target_moves = self.level_config.target_moves
-        ui.player_lives = max(0, self.player_lives)
-        ui.max_player_lives = self.level_config.player_lives
-        ui.robot_lives = max(0, self.robot_lives)
-        ui.max_robot_lives = self.level_config.robot_lives
+        self._output(text)
+        self._sync_ui()
         # Значимые строки сообщения попадают в короткий лог экрана
-        for line in text.splitlines():
-            line = line.strip()
-            if line and not set(line) <= {"=", " "}:
-                ui.add_log(line)
+        if text:
+            ui = self.ui
+            for line in text.splitlines():
+                line = line.strip()
+                if line and not set(line) <= {"=", " "}:
+                    ui.add_log(line)
 
     # ==================== Ввод ====================
 
@@ -151,6 +167,15 @@ class Game:
             raise AutoTest
         if normalized == START_COMMAND:
             raise StartGame
+        if normalized == "список" or normalized == "история":
+            self.ui.show_history = not self.ui.show_history
+            if self.ui.show_history:
+                if self.ui.city_history:
+                    history_text = "\n".join([f"  {i+1}. {city}" for i, city in enumerate(self.ui.city_history)])
+                    self.tell(f"\n[ИСТОРИЯ ГОРОДОВ ({len(self.ui.city_history)})]\n{history_text}\n")
+                else:
+                    self.tell("\n[ИСТОРИЯ ГОРОДОВ] — пока пуста.\n")
+            return ""
         return value if value is not None else ""
 
     # ==================== Ход игрока ====================
@@ -161,35 +186,45 @@ class Game:
         Возвращает (нормализованное имя, отображаемое имя).
         Невалидные попытки (пусто, нет в базе, уже был, не та буква)
         не считаются ходом и не увеличивают moves_used.
-        Если на нужную букву нет доступных городов — автоматически
-        предлагается замена на любую доступную букву.
+        Если required_letter пустой (первый ход в уровне) — игра
+        позволяет ввести ЛЮБОЙ город без ограничения по букве.
         """
         replaced = False
-        # Защита от бесконечного цикла при пустой очереди ввода в тестах:
-        # если допущено N подряд невалидных попыток, прекращаем ход исключением.
+        # Защита от бесконечного цикла при пустой очереди ввода в тестах.
+        # strict_inputs=True → очередь пуста → ExitGame (без магического лимита).
         invalid_streak = 0
-        max_invalid = 1000
         while True:
             invalid_streak += 1
-            if invalid_streak > max_invalid:
+            if self.strict_inputs and invalid_streak > len(self.real_cities):
+                # Очередь ввода исчерпана — корректный выход
+                logger.warning("strict_inputs: очередь ввода исчерпана после %d неверных попыток", invalid_streak)
                 raise ExitGame
 
-            # Используем систему отслеживания доступных букв
-            actual_letter = robot.get_available_letter(required_letter)
+            # Первый ход в уровне — нет ограничения по букве
+            actual_letter = required_letter
+            if actual_letter and not actual_letter.isspace():
+                actual_letter = robot.get_available_letter(actual_letter)
 
             if actual_letter:
-                if actual_letter != required_letter and required_letter:
-                    # Буква заменена автоматически
-                    if not replaced:
-                        self.tell(
-                            f"Городов на букву «{required_letter}» не осталось. "
-                            f"Используем букву «{actual_letter}»."
-                        )
-                        replaced = True
-                prompt = f'Введите город на букву "{actual_letter}": '
+                if actual_letter != required_letter:
+                    # Буква заменена автоматически (только если required_letter не пустой)
+                    if required_letter:
+                        if not replaced:
+                            self.tell(
+                                f"Доступных городов на нужную букву нет. "
+                                f"Использована служебная замена буквы."
+                            )
+                            replaced = True
+                if replaced:
+                    prompt = "Введите любой неиспользованный город: "
+                else:
+                    prompt = f'Введите город на букву "{actual_letter}": '
             else:
-                # Городов больше нет
-                prompt = "Введите любой неиспользованный город: "
+                # Первый ход или городов больше нет — без ограничения
+                if required_letter:
+                    prompt = "Введите любой неиспользованный город: "
+                else:
+                    prompt = "Введите любой город: "
 
             # Синхронизируем экранное состояние перед запросом ввода
             self.ui.mode = "input"
@@ -205,17 +240,19 @@ class Game:
 
             key = normalize_city_name(raw)
             if key in robot.used_names:
-                # Краевой случай 3: повтор города
-                self.tell("Этот город уже использовался.\nВведите другой город:")
+                # Краевой случай 3: повтор города — явное сообщение
+                display = self.real_cities.get(key, key)
+                self.tell(f"[!] ГОРОД «{display}» уже был использован. Введите другой город:")
                 continue
             display = self.real_cities.get(key)
             if display is None:
-                # Краевой случай 2: города нет в базе
-                self.tell("Такого города нет в базе.\nВведите город ещё раз:")
+                # Краевой случай 2: города нет в базе — явное сообщение
+                self.tell(f"[!] ГОРОДА «{raw.strip().capitalize()}» не существует в базе. Введите существующий город:")
                 continue
-            # Краевой случай 4: не та буква (проверка актуальна без служебной замены)
+            # Краевой случай 4: не та буква (не проверяем при служебной замене)
             if (
                 not replaced
+                and not actual_letter.isspace()
                 and actual_letter
                 and get_first_letter(key) != actual_letter
             ):
@@ -298,7 +335,7 @@ class Game:
             self.robot_lives -= 1
             stats.lies_revealed += 1
             self.ui.robot_state = "lie_exposed"
-            self.ui.flash_color = ACCENT_GREEN
+            self.ui.flash_color = CRT.FLASH_GREEN
             self.ui.flash_timer = 15
             self.tell(
                 "Вы обвинили робота во лжи.\n"
@@ -321,7 +358,7 @@ class Game:
         stats.wrong_accusations += 1
         answer.resolved = True  # дважды обвинить один и тот же ответ нельзя
         self.ui.robot_state = "player_error"
-        self.ui.flash_color = DANGER_RED
+        self.ui.flash_color = CRT.FLASH_RED
         self.ui.shake_timer = 9
         self.ui.life_blink_timer = 15
         self.ui.life_blink_active = True
@@ -473,6 +510,11 @@ class Game:
             stats.moves_used += 1
             self.ui.last_player_city = city_display
             self.ui.moves_used = stats.moves_used
+            # Добавляем в историю городов (макс 100)
+            if len(self.ui.city_history) >= 100:
+                self.ui.city_history.pop(0)
+            self.ui.city_history.append(city_display)
+            self.ui.show_history = False
             self.tell(f"Вы: {city_display}")
 
             # Буква, на которую должен ответить робот
@@ -499,6 +541,10 @@ class Game:
             self.ui.required_letter = actual_letter
             self.ui.robot_state = "answered"
             self.tell(f"Робот: {answer.display}")
+            # Добавляем ответ робота в историю
+            if len(self.ui.city_history) >= 100:
+                self.ui.city_history.pop(0)
+            self.ui.city_history.append(answer.display)
 
             choice = self.wait_for_choice(stats)
             if choice == "accuse":
@@ -517,6 +563,12 @@ class Game:
                     finished = "lost" if self.player_lives <= 0 else "won"
                     break
                 next_city = replacement if replacement is not None else answer
+
+            # Защита от None: если replacement и answer оба None (краевой случай)
+            if next_city is None:
+                logger.warning("next_city is None после обработки обвинения/приёма — техническое завершение")
+                finished = "technical"
+                break
 
             # Требуемая буква следующего хода игрока — от последнего активного города
             required_letter = get_next_letter(next_city.normalized)
@@ -569,8 +621,9 @@ class Game:
 
     def run(self) -> None:
         """Полная игра: уровни 1..TOTAL_LEVELS с переходами и финалом."""
-        # Показываем экран приветствия
-        self.show_start_screen()
+        # Показываем экран приветствия (если не пропущен)
+        if not getattr(self.ui, '_start_done', False):
+            self.show_start_screen()
 
         level = 1
         while level <= config.TOTAL_LEVELS:

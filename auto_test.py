@@ -87,7 +87,8 @@ class AutoPlayerInput:
         self.used_cities.add(key)
         # Пауза между ходами
         time.sleep(1)
-        return self.real_cities[key]
+        display = self.real_cities.get(key, key)
+        return display
 
 
 def run_auto_test(

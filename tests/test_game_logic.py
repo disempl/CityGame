@@ -221,7 +221,7 @@ class TestLevelFlow(unittest.TestCase):
         # Дополнение к базе для бесконечной генерации имён в CityQueue:
         real.update({f"м{i}мо": f"М{i}мо" for i in range(1000, 1100)})
         fake = {"мнимград": "Мнимград"}
-        queue = CityQueue(list(real.values())[:24])
+        queue = CityQueue(list(real.values())[:100])
         menu_cmds = ["1"] * 9 + ["2", "выход"]
         game, out = make_game(menu_cmds, real=real, fake=fake, cities=queue)
         # 9 раз принять, затем обвинить (команды меню — из inputs)

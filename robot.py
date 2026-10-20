@@ -1,9 +1,12 @@
 """Логика робота: выбор ответа, генератор фейков, вероятность лжи."""
 
+import logging
 import random
 import string
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Set
+
+logger = logging.getLogger(__name__)
 
 # Гласные и согласные для генератора правдоподобных названий
 VOWELS = "аеиоуыэюя"
@@ -153,12 +156,12 @@ class Robot:
         - не совпадает с реальным городом;
         - не совпадает с уже использованными названиями;
         - желательно не заканчивается на "ь", "ъ", "ы", "й".
-        После 100 неудачных попыток создаётся гарантированно уникальный вариант:
+        После 200 неудачных попыток создаётся гарантированно уникальный вариант:
         буква + "инск" + номер попытки.
         """
         if not letter:
             letter = self.rng.choice(string.ascii_lowercase)
-        max_attempts = 100
+        max_attempts = 200
         for attempt in range(1, max_attempts + 1):
             name = self._generate_candidate(letter)
             key = name.lower().replace("ё", "е")
@@ -171,7 +174,7 @@ class Robot:
                 continue
             self.mark_used(key)
             return RobotAnswer(display=name, normalized=key, is_fake=True)
-        # Гарантированно уникальный запасной вариант
+        # Гарантированно уникальный запасной вариант с уникальным номером
         counter = 1
         while True:
             name = f"{letter}{FALLBACK_SUFFIX}{counter}"
@@ -210,7 +213,10 @@ class Robot:
         )
         if not actual_letter:
             return None
-        return self.choose_honest(actual_letter)
+        answer = self.choose_honest(actual_letter)
+        if answer is not None and actual_letter != letter:
+            answer.letter_replaced = True
+        return answer
 
 
 def calculate_should_lie(

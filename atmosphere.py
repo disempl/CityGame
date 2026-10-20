@@ -4,8 +4,9 @@
 — зелёный фосфорный дисплей
 — сканлайны, bloom, мерцание, виньетка
 — имитация выпуклости CRT-экрана
+— побуквенная печать со звуком клика
 
-Используется из ui_pygame.py.
+Используется из ui_pygame.py и ui_curses.py.
 """
 
 import math
@@ -20,16 +21,16 @@ SAMPLE_RATE = 22050
 
 # ==================== Цвета CRT-терминала ====================
 
-# Чистый зелёный фосфор — как в Fallout Pip-Boy
-CRT_GREEN = (50, 255, 50)       # яркий основной зелёный
-CRT_GREEN_DARK = (30, 180, 30)  # приглушённый
-CRT_GREEN_DIM = (20, 120, 20)   # очень тёмный
-CRT_BG = (2, 5, 2)              # почти чёрный с Зелёным
-
-# Для акцентов
-CRT_AMBER = (255, 180, 0)
-CRT_RED = (255, 60, 60)
-CRT_WHITE = (180, 255, 180)     # очень бледный зелёный — для выделения
+# Переопределяем устаревшие цвета — теперь импортируем из ui_state.CRT
+# Эти константы оставлены для обратной совместимости, но новые модули
+# должны использовать ui_state.CRT.GREEN и т.д.
+CRT_GREEN      = (15, 255, 55)
+CRT_GREEN_DARK = (10, 140, 25)
+CRT_GREEN_DIM  = (8,  70, 12)
+CRT_BG         = (2,  5,  2)
+CRT_AMBER      = (255, 180, 0)
+CRT_RED        = (255, 60, 60)
+CRT_WHITE      = (200, 255, 200)
 
 
 # ==================== Генераторы звуков ====================
@@ -87,6 +88,17 @@ def make_boot() -> 'pygame.mixer.Sound':
     ) * math.exp(-10 * t) * (t < 0.15))
 
 
+def make_key_click() -> 'pygame.mixer.Sound':
+    """Тихий клик клавиши — для побуквенной печати.
+
+    Короткий щелчок ~30мс, громкость 0.08 (очень тихо).
+    Имитирует звук печатающей машинки терминала.
+    """
+    return _make_sound(0.03, lambda t: (
+        (1.0 - 30.0 * t) * math.exp(-80 * t) * (t < 0.03)
+    ) * 0.3)  # * 0.3 — приглушаем amplitude
+
+
 # ==================== Кэш звуков ====================
 
 _sounds: dict[str, pygame.mixer.Sound | None] = {}
@@ -97,6 +109,7 @@ def load_sounds(mixer_module: Optional[object] = None) -> None:
     generators = {
         "crt_hum": make_crt_hum,
         "click": make_click,
+        "key_click": make_key_click,
         "error": make_error,
         "success": make_success,
         "life_loss": make_life_loss,
@@ -156,6 +169,11 @@ def stop_all() -> None:
                 pass
 
 
+def play_key_click() -> None:
+    """Воспроизвести тихий клик клавиши для эффекта печати."""
+    play_sound("key_click", 0.08)
+
+
 # ==================== CRT-визуальные эффекты ====================
 
 _scanline_cache: dict[int, pygame.Surface] = {}
@@ -169,8 +187,8 @@ def get_scanline_surface(width: int, height: int) -> pygame.Surface:
     if key not in _scanline_cache:
         surf = pygame.Surface((width, height), pygame.SRCALPHA)
         # Чёткие сканлайны — чередование полупрозрачных полос
-        for y in range(0, height, 4):
-            pygame.draw.line(surf, (0, 0, 0, 80), (0, y), (width, y))
+        for y in range(0, height, 3):
+            pygame.draw.line(surf, (0, 0, 0, 35), (0, y), (width, y))
         _scanline_cache[key] = surf
     return _scanline_cache[key].copy()
 
@@ -186,7 +204,7 @@ def get_vignette_surface(width: int, height: int) -> pygame.Surface:
 
         # Создаём через несколько концентрических кругов
         for r in range(int(max_r), 0, -4):
-            alpha = int(180 * (1 - r / max_r))
+            alpha = int(100 * (1 - r / max_r))
             pygame.draw.circle(vignette, (0, 0, 0, alpha), (cx, cy), r)
         _vignette_cache[key] = vignette
     return _vignette_cache[key].copy()
@@ -209,43 +227,34 @@ def draw_crt_screen(
 ) -> None:
     """Наложить ВСЕ CRT-эффекты на поверхность:
 
-    1. Сканлайны — горизонтальные полосы развёртки
+    1. Сканлайны — горизонтальные полосы развёртки (полупрозрачные)
     2. Виньетка + curvature — затемнение и выпуклость краёв
     3. Мерцание — случайное затухание
-    4. Зелёное свечение — лёгкий ореол по краям экрана
+    4. Случайная горизонтальная полоса-артефакт (редко)
+
+    ВыЗЫВАТЬ в КОНЦЕ кадра, ПОСЛЕ отрисовки всего контента.
     """
     r = rng or random.Random()
 
-    # Сканлайны
+    # Сканлайны — полупрозрачные (было 120 → 40)
     scan = get_scanline_surface(width, height)
-    scan.set_alpha(int(120 * brightness))
+    scan.set_alpha(40)
     surface.blit(scan, (0, 0))
 
-    # Виньетка + curvature
+    # Виньетка — мягче (было 160 → 80)
     vig = get_vignette_surface(width, height)
-    vig.set_alpha(int(160 * brightness))
+    vig.set_alpha(80)
     surface.blit(vig, (0, 0))
 
-    # Мерцание
+    # Мерцание — лёгкое
     flicker = get_flicker_overlay(width, height, r)
     surface.blit(flicker, (0, 0))
 
-    # Зелёное свечение по краям (bloom)
-    margin = 40
-    for dx in range(margin):
-        alpha = int(15 * (1 - dx / margin))
-        pygame.draw.line(surface, (*CRT_GREEN, alpha), (dx, 0), (dx, height))
-        pygame.draw.line(surface, (*CRT_GREEN, alpha), (width - dx, 0), (width - dx, height))
-    for dy in range(margin):
-        alpha = int(10 * (1 - dy / margin))
-        pygame.draw.line(surface, (*CRT_GREEN, alpha), (0, dy), (width, dy))
-        pygame.draw.line(surface, (*CRT_GREEN, alpha), (0, height - dy), (width, height - dy))
-
     # Случайная горизонтальная полоса-артефакт (редко)
-    if r.random() < 0.03:
+    if r.random() < 0.02:
         line_y = r.randint(0, height)
         line_surf = pygame.Surface((width, 2))
-        line_surf.set_alpha(15)
+        line_surf.set_alpha(12)
         line_surf.fill(CRT_GREEN)
         surface.blit(line_surf, (0, line_y))
 
@@ -254,13 +263,18 @@ def draw_crt_screen(
 
 
 class TypewriterState:
-    """Состояние побуквенной печати для одного текстового элемента."""
+    """Состояние побуквенной печати для одного текстового элемента.
 
-    def __init__(self, text: str, speed: int = 35):
+    При каждом новом символе воспроизводится тихий звук клика.
+    """
+
+    def __init__(self, text: str, speed: int = 35, enable_sound: bool = True):
         self.text = text
         self.speed = speed
+        self.enable_sound = enable_sound
         self._elapsed = 0.0
         self._char_index = 0
+        self._last_char_index = 0  # для отслеживания прогресса
 
     @property
     def visible_text(self) -> str:
@@ -279,6 +293,10 @@ class TypewriterState:
         if self._elapsed >= self.speed:
             self._elapsed -= self.speed
             self._char_index += 1
+            # Звук клика при появлении нового символа
+            if self.enable_sound and self._char_index > self._last_char_index:
+                play_key_click()
+            self._last_char_index = self._char_index
 
     def render_text(self, surface: pygame.Surface, x: int, y: int,
                     font: pygame.font.Font, color: tuple = CRT_GREEN) -> None:
@@ -293,8 +311,13 @@ class TypewriterState:
             surface.blit(cursor_surf, (x + text_surf.get_width(), y))
 
     def skip(self) -> None:
+        """Мгновенно завершить печать (по клику/нажатию клавиши)."""
+        prev = self._char_index
         self._char_index = len(self.text)
         self._elapsed = 0.0
+        # Звук завершения — короткий скрэтч
+        if self.enable_sound and self._char_index > prev:
+            play_sound("click", 0.05)
 
 
 # ==================== Утилиты отрисовки CRT-текста ====================
