@@ -31,15 +31,67 @@ if TYPE_CHECKING:
 #  Константы
 # ================================================================
 
-WINDOW_W = 1280
-WINDOW_H = 720
+WINDOW_WIDTH = 1280
+WINDOW_HEIGHT = 720
 
+# ---------- Зоны ----------
 ZONE_MARGIN_X = 48
 ZONE_TOP_H = 105
 ZONE_SEP = 2
-ZONE_BOTTOM_Y = WINDOW_H - 140
+ZONE_BOTTOM_Y = WINDOW_HEIGHT - 140
 
-# Шрифты
+# ---------- Палитра (из CRT) ----------
+BG_COLOR: Tuple[int, int, int] = CRT.BG
+TEXT_MAIN: Tuple[int, int, int] = CRT.GREEN
+TEXT_LABEL: Tuple[int, int, int] = CRT.WHITE
+TEXT_DIM: Tuple[int, int, int] = CRT.GREEN_DARK
+
+BORDER_COLOR: Tuple[int, int, int] = CRT.PANEL_BORDER
+BORDER_ACTIVE: Tuple[int, int, int] = CRT.PANEL_BORDER_ACTIVE
+
+PANEL_COLOR: Tuple[int, int, int, int] = CRT.PANEL_FILL
+PANEL_LIGHT: Tuple[int, int, int] = (CRT.GREEN_DARK[0] + 15, CRT.GREEN_DARK[1] + 15, CRT.GREEN_DARK[2] + 15)
+
+BUTTON_BG: Tuple[int, int, int] = CRT.BTN_BG
+BUTTON_HOVER: Tuple[int, int, int] = CRT.BTN_HOVER
+BUTTON_ACTIVE: Tuple[int, int, int] = CRT.BTN_ACTIVE
+BUTTON_DISABLED: Tuple[int, int, int] = CRT.BTN_DISABLED
+
+DANGER_RED: Tuple[int, int, int] = CRT.RED
+ACCENT_GREEN: Tuple[int, int, int] = CRT.GREEN
+ACCENT_AMBER: Tuple[int, int, int] = CRT.AMBER
+
+INPUT_BG: Tuple[int, int, int] = (CRT.BG[0] + 10, CRT.BG[1] + 10, CRT.BG[2] + 10)
+
+FLASH_COLORS = {
+    "good": CRT.FLASH_GREEN,
+    "bad": CRT.FLASH_RED,
+}
+
+# ---------- Координаты панелей ----------
+TOP_X = ZONE_MARGIN_X
+TOP_Y = 20
+TOP_W = WINDOW_WIDTH - 2 * ZONE_MARGIN_X
+TOP_H = ZONE_TOP_H
+
+CENTER_Y = TOP_H + ZONE_SEP + 20
+
+LEFT_PANEL_X = ZONE_MARGIN_X
+LEFT_PANEL_W = (WINDOW_WIDTH - 2 * ZONE_MARGIN_X) // 3
+LEFT_PANEL_H = ZONE_BOTTOM_Y - CENTER_Y
+
+RIGHT_PANEL_X = LEFT_PANEL_X + LEFT_PANEL_W + ZONE_SEP
+RIGHT_PANEL_W = LEFT_PANEL_W
+RIGHT_PANEL_H = LEFT_PANEL_H
+
+BOTTOM_X = ZONE_MARGIN_X
+BOTTOM_Y = ZONE_BOTTOM_Y + 30
+BOTTOM_W = WINDOW_WIDTH - 2 * ZONE_MARGIN_X
+BOTTOM_H = WINDOW_HEIGHT - BOTTOM_Y - 20
+
+PANEL_RADIUS = 8
+
+# ---------- Шрифты ----------
 FONT_PATH = os.path.join(os.path.dirname(__file__), "data", "font.ttf")
 
 FNT_TITLE = 30
@@ -51,6 +103,9 @@ FNT_CMD = 24
 FNT_LOG = 18
 FNT_MODAL = 36
 FNT_FACE = 20
+FONT_MODAL_TITLE = 28
+FONT_MODAL_TEXT = 20
+FONT_BUTTON = 22
 
 
 def _font(size: int) -> pygame.font.Font:
@@ -70,117 +125,36 @@ def _font(size: int) -> pygame.font.Font:
 #  Утилиты отрисовки
 # ================================================================
 
-def _draw_text(surf, text: str, color: Tuple[int, int, int],
-               x: int, y: int, font_size: int):
-    f = _font(font_size)
-    s = f.render(text, True, color)
-    for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-        g = s.copy()
-        g.set_alpha(50)
-        surf.blit(g, (x + dx, y + dy))
-    surf.blit(s, (x, y))
-    return y + s.get_height() + 4
+def _draw_text(surf, text: str, font: pygame.font.Font, color: Tuple[int, int, int],
+               x: int, y: int):
+    surf.blit(font.render(text, True, color), (x, y))
+    return font.get_height()
 
 
-def _draw_text_cx(surf, text: str, color: Tuple[int, int, int],
-                  cx: int, y: int, font_size: int):
-    f = _font(font_size)
-    s = f.render(text, True, color)
+def _draw_text_cx(surf, text: str, font: pygame.font.Font, color: Tuple[int, int, int],
+                  cx: int, y: int, width: int = 0):
+    s = font.render(text, True, color)
     x = cx - s.get_width() // 2
-    for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-        g = s.copy()
-        g.set_alpha(50)
-        surf.blit(g, (x + dx, y + dy))
     surf.blit(s, (x, y))
-
-
-def _draw_lives(surface, current, max_lives, color, x, y, label,
-                label_font, life_font, blink_timer=0, blink_active=False):
-    if blink_active and blink_timer > 0:
-        visible = (blink_timer % 6) < 3
-    else:
-        visible = True
-
-    lbl_surf = label_font.render(label, True, TEXT_LABEL)
-    surface.blit(lbl_surf, (x, y))
-    lx = x + lbl_surf.get_width() + 8
-
-    current = max(0, min(current, max_lives))
-    sq_size = 22
-    gap = 8
-    for i in range(max_lives):
-        ix = lx + i * (sq_size + gap)
-        if i < current and visible:
-            pygame.draw.rect(surface, color, (ix, y, sq_size, sq_size), border_radius=4)
-        else:
-            pygame.draw.rect(surface, BORDER_COLOR, (ix, y, sq_size, sq_size), 2, border_radius=4)
-
-
-def _draw_button(surface, text, font, x, y, w, h, state=chr(34) + chr(110) + chr(111) + chr(114) + chr(109) + chr(97) + chr(108) + chr(34)):
-    colors_map = {
-        chr(34) + chr(110) + chr(111) + chr(114) + chr(109) + chr(97) + chr(108) + chr(34): (BUTTON_BG, TEXT_MAIN),
-        chr(34) + chr(104) + chr(111) + chr(118) + chr(101) + chr(114) + chr(34): (BUTTON_HOVER, TEXT_MAIN),
-        chr(34) + chr(97) + chr(99) + chr(116) + chr(105) + chr(118) + chr(101) + chr(34): (BUTTON_ACTIVE, TEXT_MAIN),
-        chr(34) + chr(100) + chr(105) + chr(115) + chr(97) + chr(98) + chr(108) + chr(101) + chr(100) + chr(34): (BUTTON_DISABLED, TEXT_DIM),
-    }
-    bg, txt_color = colors_map.get(state, colors_map[chr(34) + chr(110) + chr(111) + chr(114) + chr(109) + chr(97) + chr(108) + chr(34)])
-    pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=6)
-    bc = BORDER_ACTIVE if state != chr(34) + chr(100) + chr(105) + chr(115) + chr(97) + chr(98) + chr(108) + chr(101) + chr(100) + chr(34) else BORDER_COLOR
-    pygame.draw.rect(surface, bc, (x, y, w, h), 2, border_radius=6)
-    surf = font.render(text, True, txt_color)
-    sx = x + (w - surf.get_width()) // 2
-    sy = y + (h - surf.get_height()) // 2
-    surface.blit(surf, (sx, sy))
-    return surf
-
-
-def _draw_letter_block(surface, letter, active, x, y):
-    bg = PANEL_LIGHT
-    border = BORDER_ACTIVE if active else BORDER_COLOR
-    _draw_rounded_panel(surface, x, y, 160, 160, bg, border, 2, 10)
-    if letter:
-        font = _load_font(FONT_BIG_LETTER)
-        surf = font.render(letter.upper(), True, TEXT_MAIN)
-        sx = x + (160 - surf.get_width()) // 2
-        sy = y + (160 - surf.get_height()) // 2
-        surface.blit(surf, (sx, sy))
-def _load_font(size: int, bold=False):
-    try:
-        font = pygame.font.Font(FONT_PATH, size)
-        font.set_bold(bold)
-        return font
-    except (pygame.error, OSError):
-        try:
-            return pygame.font.SysFont('consolas,dejavusansmono,ubuntu mono', size, bold=bold)
-        except pygame.error:
-            return pygame.font.Font(None, size)
-
-
-def _draw_text(surface, text, font, color, x, y):
-    surf = font.render(text, True, color)
-    surface.blit(surf, (x, y))
-    return surf.get_height()
-
-
-def _draw_text_centered(surface, text, font, color, x, y, width):
-    surf = font.render(text, True, color)
-    surf_x = x + (width - surf.get_width()) // 2
-    surface.blit(surf, (surf_x, y))
 
 
 def _draw_rounded_panel(surface, x, y, w, h, bg_color, border_color, border_width=2, radius=8):
     pygame.draw.rect(surface, bg_color, (x, y, w, h), border_radius=radius)
-    pygame.draw.rect(surface, border_color, (x, y, w, h), border_width, border_radius=radius)
+    if border_width > 0:
+        pygame.draw.rect(surface, border_color, (x, y, w, h), border_width, border_radius=radius)
 
 
-def _draw_lives(surface, current, max_lives, color, x, y, label, label_font, life_font, blink_timer=0, blink_active=False):
+def _draw_lives(surface, current, max_lives, color, x, y, label, label_font,
+                blink_timer=0, blink_active=False):
     if blink_active and blink_timer > 0:
         visible = (blink_timer % 6) < 3
     else:
         visible = True
+
     lbl_surf = label_font.render(label, True, TEXT_LABEL)
     surface.blit(lbl_surf, (x, y))
     lx = x + lbl_surf.get_width() + 8
+
     current = max(0, min(current, max_lives))
     sq_size = 22
     gap = 8
@@ -193,7 +167,12 @@ def _draw_lives(surface, current, max_lives, color, x, y, label, label_font, lif
 
 
 def _draw_button(surface, text, font, x, y, w, h, state='normal'):
-    colors_map = {'normal': (BUTTON_BG, TEXT_MAIN), 'hover': (BUTTON_HOVER, TEXT_MAIN), 'active': (BUTTON_ACTIVE, TEXT_MAIN), 'disabled': (BUTTON_DISABLED, TEXT_DIM)}
+    colors_map = {
+        'normal': (BUTTON_BG, TEXT_MAIN),
+        'hover': (BUTTON_HOVER, TEXT_MAIN),
+        'active': (BUTTON_ACTIVE, TEXT_MAIN),
+        'disabled': (BUTTON_DISABLED, TEXT_DIM),
+    }
     bg, txt_color = colors_map.get(state, colors_map['normal'])
     pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=6)
     bc = BORDER_ACTIVE if state != 'disabled' else BORDER_COLOR
@@ -210,11 +189,23 @@ def _draw_letter_block(surface, letter, active, x, y):
     border = BORDER_ACTIVE if active else BORDER_COLOR
     _draw_rounded_panel(surface, x, y, 160, 160, bg, border, 2, 10)
     if letter:
-        font = _load_font(FONT_BIG_LETTER)
+        font = pygame.font.Font(FONT_PATH, FONT_BIG_LETTER) if os.path.exists(FONT_PATH) else pygame.font.Font(None, FONT_BIG_LETTER)
         surf = font.render(letter.upper(), True, TEXT_MAIN)
         sx = x + (160 - surf.get_width()) // 2
         sy = y + (160 - surf.get_height()) // 2
         surface.blit(surf, (sx, sy))
+
+
+def _load_font(size: int, bold=False):
+    try:
+        font = pygame.font.Font(FONT_PATH, size)
+        font.set_bold(bold)
+        return font
+    except (pygame.error, OSError):
+        try:
+            return pygame.font.SysFont('consolas,dejavusansmono,ubuntu mono', size, bold=bold)
+        except pygame.error:
+            return pygame.font.Font(None, size)
 
 
 def _draw_robot_face(surface, robot_state, x, y, size=120):
@@ -314,6 +305,96 @@ def _get_message_color(message):
     return TEXT_MAIN
 
 
+# ==================== Основной рендер ====================
+
+def pygame_render(state, screen, fonts, mouse_pos=None):
+    screen.fill(BG_COLOR)
+
+    # Обновление эффектов
+    if state.flash_timer > 0:
+        state.flash_timer -= 1
+    if state.shake_timer > 0:
+        state.shake_timer -= 1
+    if state.life_blink_timer > 0:
+        state.life_blink_timer -= 1
+        if state.life_blink_timer <= 0:
+            state.life_blink_active = False
+
+    # Тряска
+    shake_x, shake_y = 0, 0
+    if state.shake_timer > 0:
+        import random as rng_mod
+        r = rng_mod.Random()
+        shake_x = r.randint(-3, 3)
+        shake_y = r.randint(-3, 3)
+
+    offset_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
+    offset_surf.fill(BG_COLOR)
+
+    # Отрисовка панелей
+    _draw_top_panel(offset_surf, state, fonts)
+    _draw_left_panel(offset_surf, state, fonts)
+    _draw_right_panel(offset_surf, state, fonts)
+    _draw_bottom_panel(offset_surf, state, fonts, mouse_pos)
+
+    # Вспышка
+    if state.flash_timer > 0 and state.flash_color:
+        flash_rgb = FLASH_COLORS.get(state.flash_color)
+        if flash_rgb is not None:
+            _draw_flash(offset_surf, flash_rgb, 60, state.flash_timer)
+
+    # Модальное окно
+    if state.mode in ("start_level", "level_won", "level_lost", "game_final"):
+        modal_colors = {
+            "start_level": ACCENT_AMBER,
+            "level_won": ACCENT_GREEN,
+            "level_lost": DANGER_RED,
+            "game_final": ACCENT_GREEN,
+        }
+        accent = modal_colors.get(state.mode, ACCENT_GREEN)
+        titles = {
+            "start_level": f"УРОВЕНЬ {state.level}",
+            "level_won": "РОБОТ ОТКЛЮЧЁН",
+            "level_lost": "ИНСПЕКТОР ОТСТРАНЁН",
+            "game_final": "ИГРА ПРОЙДЕНА",
+        }
+        texts = {
+            "start_level": [
+                f"УРОВЕНЬ {state.level}",
+                "",
+                "Начиная с этого уровня робот может солгать.",
+            ],
+            "level_won": [
+                "РОБОТ ОТКЛЮЧЁН",
+                "",
+                "Уровень пройден.",
+            ],
+            "level_lost": [
+                "ИНСПЕКТОР ОТСТРАНЁН",
+                "",
+                "Вы потеряли все жизни.",
+            ],
+            "game_final": [
+                "ПОЗДРАВЛЯЕМ!",
+                "",
+                "Вы прошли все уровни.",
+            ],
+        }
+        _draw_modal(offset_surf, titles.get(state.mode, ""), texts.get(state.mode, [""]), accent)
+
+        # Сканирующие линии
+        _draw_scanlines(offset_surf, WINDOW_WIDTH, WINDOW_HEIGHT)
+
+    # Применяем тряска
+    if shake_x != 0 or shake_y != 0:
+        shifted = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
+        shifted.fill(BG_COLOR)
+        shifted.blit(offset_surf, (shake_x, shake_y))
+        screen.blit(shifted, (0, 0))
+    else:
+        screen.blit(offset_surf, (0, 0))
+
+
 def _draw_top_panel(surface, state, fonts):
     title_font = fonts[0]
     hud_font = fonts[1]
@@ -325,17 +406,17 @@ def _draw_top_panel(surface, state, fonts):
     _draw_text(surface, level_text, hud_font, TEXT_MAIN, TOP_X + 20, TOP_Y + 40)
     moves_text = f"ХОДОВ: {state.moves_used}"
     target_text = f"ЦЕЛЬ: {state.target_moves}"
-    _draw_text_centered(surface, moves_text, hud_font, TEXT_MAIN, TOP_X + TOP_W // 2 - 150, TOP_Y + 12, 300)
-    _draw_text_centered(surface, target_text, hud_font, TEXT_LABEL, TOP_X + TOP_W // 2 - 150, TOP_Y + 40, 300)
+    _draw_text_cx(surface, moves_text, hud_font, TEXT_MAIN, TOP_X + TOP_W // 2 - 150, TOP_Y + 12)
+    _draw_text_cx(surface, target_text, hud_font, TEXT_LABEL, TOP_X + TOP_W // 2 - 150, TOP_Y + 40)
     player_lives_text = "ИНСПЕКТОР"
     robot_lives_text = "РОБОТ"
     _draw_lives(surface, state.player_lives, state.max_player_lives, ACCENT_GREEN,
                 TOP_X + TOP_W - 250, TOP_Y + 12, player_lives_text,
-                label_font, _load_font(22),
+                _load_font(22),
                 state.life_blink_timer, state.life_blink_active)
     _draw_lives(surface, state.robot_lives, state.max_robot_lives, ACCENT_AMBER,
                 TOP_X + TOP_W - 250, TOP_Y + 50, robot_lives_text,
-                label_font, _load_font(22))
+                _load_font(22))
 
 
 def _draw_left_panel(surface, state, fonts):
@@ -364,7 +445,7 @@ def _draw_left_panel(surface, state, fonts):
     msg_color = _get_message_color(state.message)
     msg_y = CENTER_Y + LEFT_PANEL_H - 60
     if state.message:
-        for line in state.message.split(chr(10)):
+        for line in state.message.split("\n"):
             _draw_text(surface, line, body_font, msg_color, LEFT_PANEL_X + 20, msg_y)
             msg_y += 28
 
@@ -435,100 +516,9 @@ def _draw_bottom_panel(surface, state, fonts, mouse_pos=None):
             hover = btn_x <= mx <= btn_x + btn_w and btn_y <= my <= btn_y + btn_h
         _draw_button(surface, "ОБВИНИТЬ ВО ЛЖИ", button_font, btn_x, btn_y, btn_w, btn_h, "hover" if hover else "normal")
     elif state.mode == "pause":
-        _draw_text_centered(surface, state.prompt or "НАЖМИТЕ ENTER", button_font, ACCENT_AMBER, BOTTOM_X, BOTTOM_Y + BOTTOM_H // 2 - 15, BOTTOM_W)
+        _draw_text_cx(surface, state.prompt or "НАЖМИТЕ ENTER", button_font, ACCENT_AMBER, BOTTOM_X + BOTTOM_W // 2, BOTTOM_Y + BOTTOM_H // 2 - 15)
     elif state.mode == "start":
-        _draw_text_centered(surface, "ВВЕДИТЕ НАЧАТЬ ДЛЯ СТАРТА", log_font, TEXT_DIM, BOTTOM_X, BOTTOM_Y + BOTTOM_H // 2 - 10, BOTTOM_W)
-
-
-# ==================== Основной рендер ====================
-
-def pygame_render(state, screen, fonts, mouse_pos=None):
-    screen.fill(BG_COLOR)
-
-    # Обновление эффектов
-    if state.flash_timer > 0:
-        state.flash_timer -= 1
-    if state.shake_timer > 0:
-        state.shake_timer -= 1
-    if state.life_blink_timer > 0:
-        state.life_blink_timer -= 1
-        if state.life_blink_timer <= 0:
-            state.life_blink_active = False
-
-    # Тряска
-    shake_x, shake_y = 0, 0
-    if state.shake_timer > 0:
-        import random as rng
-        r = rng.Random()
-        shake_x = r.randint(-3, 3)
-        shake_y = r.randint(-3, 3)
-
-    offset_surf = pygame.transform.scale(screen, (WINDOW_WIDTH, WINDOW_HEIGHT))
-    offset_surf.fill(BG_COLOR)
-
-    # Отрисовка панелей
-    _draw_top_panel(offset_surf, state, fonts)
-    _draw_left_panel(offset_surf, state, fonts)
-    _draw_right_panel(offset_surf, state, fonts)
-    _draw_bottom_panel(offset_surf, state, fonts, mouse_pos)
-
-    # Вспышка (семантический id цвета -> RGB)
-    if state.flash_timer > 0 and state.flash_color:
-        flash_rgb = FLASH_COLORS.get(state.flash_color)
-        if flash_rgb is not None:
-            _draw_flash(offset_surf, flash_rgb, 60, state.flash_timer)
-
-    # Модальное окно
-    if state.mode in ("start_level", "level_won", "level_lost", "game_final"):
-        modal_colors = {
-            "start_level": ACCENT_AMBER,
-            "level_won": ACCENT_GREEN,
-            "level_lost": DANGER_RED,
-            "game_final": ACCENT_GREEN,
-        }
-        accent = modal_colors.get(state.mode, ACCENT_GREEN)
-        titles = {
-            "start_level": f"УРОВЕНЬ {state.level}",
-            "level_won": "РОБОТ ОТКЛЮЧЁН",
-            "level_lost": "ИНСПЕКТОР ОТСТРАНЁН",
-            "game_final": "ИГРА ПРОЙДЕНА",
-        }
-        texts = {
-            "start_level": [
-                f"УРОВЕНЬ {state.level}",
-                "",
-                "Начиная с этого уровня робот может солгать.",
-            ],
-            "level_won": [
-                "РОБОТ ОТКЛЮЧЁН",
-                "",
-                "Уровень пройден.",
-            ],
-            "level_lost": [
-                "ИНСПЕКТОР ОТСТРАНЁН",
-                "",
-                "Вы потеряли все жизни.",
-            ],
-            "game_final": [
-                "ПОЗДРАВЛЯЕМ!",
-                "",
-                "Вы прошли все уровни.",
-            ],
-        }
-        _draw_modal(offset_surf, titles.get(state.mode, ""), texts.get(state.mode, [""]), accent)
-
-        # Сканирующие линии
-        _draw_scanlines(offset_surf, WINDOW_WIDTH, WINDOW_HEIGHT)
-
-    # Применяем тряску
-    if shake_x != 0 or shake_y != 0:
-        offset_surf = offset_surf.copy()  # копируем поверхность
-        shifted = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
-        shifted.fill(BG_COLOR)
-        shifted.blit(offset_surf, (shake_x, shake_y))
-        screen.blit(shifted, (0, 0))
-    else:
-        screen.blit(offset_surf, (0, 0))
+        _draw_text_cx(surface, "ВВЕДИТЕ НАЧАТЬ ДЛЯ СТАРТА", log_font, TEXT_DIM, BOTTOM_X + BOTTOM_W // 2, BOTTOM_Y + BOTTOM_H // 2 - 10)
 
 
 # ================================================================
@@ -542,15 +532,20 @@ class TerminalInput:
     результат, предварительно обработанный через on_key/on_char.
     """
 
-    def __init__(self, screen, game):
+    def __init__(self, screen, game, font_regular, font_bold, font_small):
         self.screen = screen
         self.game = game
+        self.font_regular = font_regular
+        self.font_bold = font_bold
+        self.font_small = font_small
+        self.fonts = getattr(game.input_fn, 'fonts', None) or (font_bold, font_bold, font_small, font_bold, font_bold, font_bold)
+        self.mouse_pos = None
         self._prev_face = "idle"
         self._prev_lives_p = 0
         self._prev_mode = ""
-        self._pending_result: Optional[str] = None  # результат, ждущий прочтения
-        self.input_queue: queue.Queue = queue.Queue()  # очередь для ввода из pygame-цикла
-        self._prev_pressed: set = set()  # клавиши, нажатые в предыдущем кадре
+        self._pending_result: Optional[str] = None
+        self.input_queue: queue.Queue = queue.Queue()
+        self._prev_pressed: set = set()
 
     @property
     def state(self):
@@ -586,8 +581,8 @@ class TerminalInput:
             input_y = BOTTOM_Y + 25
             display = state.prompt + text_buf
             if cursor_blink:
-                display = display + chr(9608)
-            surf = self.font.render(display, True, TEXT_MAIN)
+                display = display + "█"
+            surf = self.font_regular.render(display, True, TEXT_MAIN)
             self.screen.blit(surf, (BOTTOM_X + 35, input_y))
             pygame.display.flip()
             clock.tick(60)
@@ -662,7 +657,7 @@ def pygame_session(game):
     font_button = _load_font(24)
     fonts = (font_title, font_bold, font_small, font_city, font_input, font_button)
 
-    adapter = PygameInputAdapter(screen, font_regular, game, font_bold, font_regular, font_small)
+    adapter = TerminalInput(screen, game, font_regular, font_bold, font_small)
     adapter.fonts = fonts
     game.input_fn = adapter
     game.print_fn = lambda text: None
