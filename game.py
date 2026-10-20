@@ -25,7 +25,6 @@ BLINK_FRAMES = 15
 
 # Служебные команды (регистр не важен)
 EXIT_COMMAND = "выход"
-RESTART_COMMAND = "рестарт"
 RESTART_LEVEL_COMMAND = "рестарт лвл"
 AUTO_TEST_COMMAND = "тест игры"
 START_COMMAND = "начать"
@@ -115,25 +114,6 @@ class Game:
         if text:
             self.print_fn(text)
         logger.debug("[%s] %s", "LVL%d" % self.level_config.number, text)
-
-    def _log(self, level: str, msg: str) -> None:
-        """Вывести лог-сообщение и в stdout."""
-        ts = __import__('time').strftime('%H:%M:%S')
-        print(f"[{ts}] {level}: {msg}", flush=True)
-        logger.info(msg)
-
-    def _log_event(self, event: str, details: Optional[str] = None) -> None:
-        """Записать событие игрового цикла."""
-        msg = f"[{self.level_config.number}] {event}"
-        if details:
-            msg += f" | {details}"
-        self._log("EVENT", msg)
-
-    def _log_input(self, prompt: str, value: Optional[str]) -> None:
-        """Записать результат ввода от input_fn."""
-        safe_val = repr(value[:30]) if value else "None"
-        safe_prompt = repr(prompt[:40])
-        logger.info("INPUT: prompt=%s → value=%s", safe_prompt, safe_val)
 
     def _sync_ui(self) -> None:
         """Синхронизировать экранное состояние с текущими параметрами уровня."""

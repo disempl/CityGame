@@ -26,11 +26,6 @@ RANDOM_SEED = None         # seed для random; задайте число дл�
 
 
 # ==================== Pygame настройки ====================
-
-PYGAME_WINDOW_WIDTH = 1280
-PYGAME_WINDOW_HEIGHT = 720
-
-
 @dataclass(frozen=True)
 class LevelConfig:
     """Набор параметров одного уровня."""

@@ -12,7 +12,7 @@ import time
 from typing import Dict
 
 from game import Game, LevelResult
-from city_utils import get_next_letter, normalize_city_name, count_cities_by_letter
+from city_utils import get_available_letter
 
 
 # Шанс обвинения во лжи (33%)

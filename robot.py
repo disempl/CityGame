@@ -1,6 +1,5 @@
 """Логика робота: выбор ответа, генератор фейков, вероятность лжи."""
 
-import logging
 import random
 import string
 from dataclasses import dataclass, field
@@ -54,10 +53,6 @@ class Robot:
             if key not in self.used_names and key.startswith(letter)
         ]
 
-    def any_available_real(self) -> list[str]:
-        """Ключи всех неиспользованных реальных городов (для служебной замены)."""
-        return [key for key in self.real_cities if key not in self.used_names]
-
     def available_fakes(self, letter: str) -> list[str]:
         """Список ключей неиспользованных фейков из файла на заданную букву."""
         return [
@@ -72,10 +67,6 @@ class Robot:
     def unuse(self, normalized: str) -> None:
         """Аннулировать использование названия (например, при снятии фейка)."""
         self.used_names.discard(normalized)
-
-    def available_letters(self) -> Dict[str, int]:
-        """Подсчитать количество доступных городов на каждую букву."""
-        return count_cities_by_letter(self.real_cities, self.used_names)
 
     def get_available_letter(self, required_letter: str) -> str:
         """Вернуть доступную букву для хода.

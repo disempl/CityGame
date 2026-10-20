@@ -7,11 +7,6 @@ CRT-терминал без кнопок — только текст, строк
 Запуск: python main.py --pygame
 """
 
-import sys
-import random
-import math
-import threading
-import queue
 from typing import TYPE_CHECKING, Optional, Tuple
 
 import pygame
@@ -539,7 +534,6 @@ class TerminalInput:
         self._prev_lives_p = 0
         self._prev_mode = ""
         self._pending_result: Optional[str] = None
-        self.input_queue: queue.Queue = queue.Queue()
         self._prev_pressed: set = set()
 
     @property
