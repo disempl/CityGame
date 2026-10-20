@@ -12,11 +12,14 @@ from dataclasses import dataclass, field
 from typing import Callable, Literal, Optional
 
 import config
-from city_utils import get_first_letter, get_next_letter, normalize_city_name, count_cities_by_letter, get_available_letter
+from city_utils import get_first_letter, get_next_letter, normalize_city_name, get_available_letter
 from robot import Robot, RobotAnswer, calculate_should_lie
-from ui_state import UiState, CRT
+from ui_state import UiState
 
-logger = logging.getLogger(__name__)
+# Длительности эффектов интерфейса (в кадрах)
+FLASH_FRAMES = 15
+SHAKE_FRAMES = 9
+BLINK_FRAMES = 15
 
 # Служебные команды (регистр не важен)
 EXIT_COMMAND = "выход"
@@ -355,8 +358,7 @@ class Game:
             self.robot_lives -= 1
             stats.lies_revealed += 1
             self.ui.robot_state = "lie_exposed"
-            self.ui.flash_color = CRT.FLASH_GREEN
-            self.ui.flash_timer = 15
+            self.ui.trigger_flash(self.ui.GOOD_FLASH, FLASH_FRAMES)
             self.tell(
                 "Вы обвинили робота во лжи.\n"
                 "Робот ответил выдуманным городом.\n"
@@ -378,10 +380,9 @@ class Game:
         stats.wrong_accusations += 1
         answer.resolved = True  # дважды обвинить один и тот же ответ нельзя
         self.ui.robot_state = "player_error"
-        self.ui.flash_color = CRT.FLASH_RED
-        self.ui.shake_timer = 9
-        self.ui.life_blink_timer = 15
-        self.ui.life_blink_active = True
+        self.ui.trigger_flash(self.ui.BAD_FLASH, FLASH_FRAMES)
+        self.ui.trigger_shake(SHAKE_FRAMES)
+        self.ui.trigger_life_blink(BLINK_FRAMES)
         self.tell(
             "Вы обвинили робота во лжи.\n"
             "Робот ответил настоящим городом.\n"

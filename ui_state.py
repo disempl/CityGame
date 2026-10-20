@@ -70,10 +70,24 @@ DANGER_RED:    Tuple[int, int, int] = CRT.RED
 # Тип колбэка ввода: принимает текст приглашения, возвращает строку
 InputFn = Callable[[str], str]
 
+# Семантические цвета вспышек (ядро игры оперирует смыслами, а не RGB).
+# Конкретные интерфейсы могут переопределить их при необходимости.
+GOOD_FLASH = "good"   # успешное действие игрока (ложь раскрыта)
+BAD_FLASH = "bad"     # ошибка игрока (неверное обвинение)
+
+# Длительности эффектов по умолчанию (в кадрах интерфейса)
+DEFAULT_FLASH_FRAMES = 15
+DEFAULT_SHAKE_FRAMES = 9
+DEFAULT_BLINK_FRAMES = 15
+
 
 @dataclass
 class UiState:
     """Актуальный снимок того, что игрок должен видеть на экране."""
+
+    # Семантические идентификаторы цветов вспышек (см. GOOD_FLASH / BAD_FLASH)
+    GOOD_FLASH: str = GOOD_FLASH
+    BAD_FLASH: str = BAD_FLASH
 
     # ---------- Верхняя панель ----------
     level: int = 1                 # номер текущего уровня
@@ -106,8 +120,8 @@ class UiState:
     # idle — ожидание, answered — ответил, player_error — игрок ошибся, lie_exposed — ложь раскрыта
     robot_state: Literal["idle", "answered", "player_error", "lie_exposed"] = "idle"
 
-    # flash: цветовая вспышка экрана
-    flash_color: Optional[Tuple[int, int, int]] = None
+    # flash: цветовая вспышка экрана (семантический id: "good"/"bad")
+    flash_color: Optional[str] = None
     flash_timer: int = 0           # кадры до исчезновения вспышки
 
     # shake: тряска экрана
@@ -123,12 +137,12 @@ class UiState:
         if len(self.log) > 3:
             del self.log[:-3]
 
-    def trigger_flash(self, color: Tuple[int, int, int], frames: int = 12) -> None:
-        """Запустить цветовую вспышку экрана."""
+    def trigger_flash(self, color: str, frames: int = DEFAULT_FLASH_FRAMES) -> None:
+        """Запустить цветовую вспышку экрана (color — семантический id)."""
         self.flash_color = color
         self.flash_timer = frames
 
-    def trigger_shake(self, frames: int = 9) -> None:
+    def trigger_shake(self, frames: int = DEFAULT_SHAKE_FRAMES) -> None:
         """Запустить тряску экрана."""
         self.shake_timer = frames
 

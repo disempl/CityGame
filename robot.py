@@ -6,7 +6,7 @@ import string
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Set
 
-logger = logging.getLogger(__name__)
+from city_utils import count_cities_by_letter, get_available_letter
 
 # Гласные и согласные для генератора правдоподобных названий
 VOWELS = "аеиоуыэюя"
@@ -75,7 +75,6 @@ class Robot:
 
     def available_letters(self) -> Dict[str, int]:
         """Подсчитать количество доступных городов на каждую букву."""
-        from city_utils import count_cities_by_letter
         return count_cities_by_letter(self.real_cities, self.used_names)
 
     def get_available_letter(self, required_letter: str) -> str:
@@ -86,7 +85,6 @@ class Robot:
         на которую ещё есть доступные города. Если таких букв нет —
         возвращает пустую строку.
         """
-        from city_utils import get_available_letter
         return get_available_letter(self.real_cities, self.used_names, required_letter)
 
     # ---------- Выбор честного ответа ----------
@@ -94,20 +92,17 @@ class Robot:
     def choose_honest(self, letter: str) -> Optional[RobotAnswer]:
         """Выбрать реальный город на нужную букву.
 
-        Если города нет — служебная замена буквы: любой неиспользованный
-        реальный город (это НЕ ложь). Если и таких нет — возвращаем None
+        Сначала пробуем взять город на требуемую букву. Если таких нет —
+        автоматически используем любую доступную букву (это НЕ ложь).
+        Если реальных городов не осталось вовсе — возвращаем None
         (игра корректно завершит уровень техническим сообщением).
         """
-        candidates = self.available_real(letter) if letter else []
-        replaced = False
-        if candidates:
-            key = self.rng.choice(candidates)
-        else:
-            any_candidates = self.any_available_real()
-            if not any_candidates:
-                return None
-            key = self.rng.choice(any_candidates)
-            replaced = True
+        actual_letter = self.get_available_letter(letter)
+        if not actual_letter:
+            return None
+        replaced = bool(letter) and actual_letter != letter
+        candidates = self.available_real(actual_letter)
+        key = self.rng.choice(candidates)
         self.mark_used(key)
         return RobotAnswer(
             display=self.real_cities[key],
@@ -205,18 +200,9 @@ class Robot:
                 )
             return self.generate_fake(letter)
 
-        # Для честного ответа используем систему отслеживания букв
-        from city_utils import get_available_letter
-
-        actual_letter = get_available_letter(
-            self.real_cities, self.used_names, letter
-        )
-        if not actual_letter:
-            return None
-        answer = self.choose_honest(actual_letter)
-        if answer is not None and actual_letter != letter:
-            answer.letter_replaced = True
-        return answer
+        # Для честного ответа выбор буквы (включая служебную замену)
+        # выполняет choose_honest.
+        return self.choose_honest(letter)
 
 
 def calculate_should_lie(

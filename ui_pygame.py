@@ -94,306 +94,441 @@ def _draw_text_cx(surf, text: str, color: Tuple[int, int, int],
     surf.blit(s, (x, y))
 
 
-def _draw_line(surf, x1: int, y: int, x2: int, color=None):
-    if color is None:
-        color = CRT.BORDER
-    pygame.draw.line(surf, color, (x1, y), (x2, y))
-
-
-# ================================================================
-#  CRT-оверлеи
-# ================================================================
-
-_scanline_surf: Optional[pygame.Surface] = None
-
-
-def _get_scanline(w: int, h: int) -> pygame.Surface:
-    global _scanline_surf
-    if _scanline_surf is None or _scanline_surf.get_size() != (w, h):
-        _scanline_surf = pygame.Surface((w, h), pygame.SRCALPHA)
-        for y in range(0, h, 3):
-            pygame.draw.line(_scanline_surf, (0, 0, 0, 30), (0, y), (w, y))
-    return _scanline_surf
-
-
-def _apply_crt_effects(surf: pygame.Surface, w: int, h: int, ui: UiState):
-    """Наложить все CRT-эффекты в конце кадра."""
-    # Сканлайны
-    scan = _get_scanline(w, h)
-    scan.set_alpha(28)
-    surf.blit(scan, (0, 0))
-
-    # Виньетка
-    vig = pygame.Surface((w, h), pygame.SRCALPHA)
-    cx, cy = w // 2, h // 2
-    max_r = math.sqrt(cx * cx + cy * cy)
-    for r in range(int(max_r), 0, -8):
-        alpha = int(70 * (1 - r / max_r))
-        pygame.draw.circle(vig, (0, 0, 0, alpha), (cx, cy), r)
-    surf.blit(vig, (0, 0))
-
-    # Мерцание
-    if random.random() < 0.004:
-        flk = pygame.Surface((w, h), pygame.SRCALPHA)
-        flk.fill((0, 0, 0, random.randint(2, 5)))
-        surf.blit(flk, (0, 0))
-
-    # Вспышка
-    if ui.flash_timer > 0 and ui.flash_color:
-        fl = pygame.Surface((w, h), pygame.SRCALPHA)
-        intensity = int(200 * (ui.flash_timer / 0.25))
-        fl.fill((*ui.flash_color, max(0, min(255, intensity))))
-        surf.blit(fl, (0, 0))
-
-
-# ================================================================
-#  Лицо робота
-# ================================================================
-
-ROBOT_FACES = {
-    "waiting":   "[-_-]",
-    "answered":  "[o_o]",
-    "player_ok": "[^_^]",
-    "player_bad":"[!_!]",
-    "caught":    "[x_x]",
-    "damaged":   "[>_<]",
-    "idle":      "[___]",
-}
-
-ROBOT_FACES_BLINK = {
-    "waiting":   "[-_-]",
-    "answered":  "[-_-]",
-    "player_ok": "[^-_]",
-    "player_bad":"[!_-]",
-    "caught":    "[x_x]",
-    "damaged":   "[>-_]",
-    "idle":      "[___]",
-}
-
-
-def _get_robot_face(ui: UiState) -> str:
-    if ui.robot_blinking:
-        return ROBOT_FACES_BLINK.get(ui.robot_face, "[___]")
-    return ROBOT_FACES.get(ui.robot_face, "[___]")
-
-
-# ================================================================
-#  Индикаторы жизней
-# ================================================================
-
-def _life_str(lives: int, total: int, char: str = "#", blank: str = "-") -> str:
-    if total <= 0:
-        return blank * max(total, 1)
-    return char * max(0, lives) + blank * max(0, total - lives)
-
-
-# ================================================================
-#  Терминальная строка
-# ================================================================
-
-def _draw_terminal_item(surf, text: str, selected: bool, enabled: bool,
-                        w: int, y: int, font_size: int = FNT_CMD,
-                        danger: bool = False):
-    x = ZONE_MARGIN_X + 20
-    f = _font(font_size)
-    tw = f.size(text)[0]
-    pad = 10
-    h = f.get_linesize() + 6
-
-    if selected and enabled:
-        bg = CRT.SELECT_AMBER if danger else CRT.SELECT_BG
-        fg = CRT.SELECT_TEXT
-        rect = pygame.Rect(x - pad, y - 4, tw + pad * 2, h)
-        pygame.draw.rect(surf, bg, rect)
-        txt_color = fg
+def _draw_lives(surface, current, max_lives, color, x, y, label,
+                label_font, life_font, blink_timer=0, blink_active=False):
+    if blink_active and blink_timer > 0:
+        visible = (blink_timer % 6) < 3
     else:
-        txt_color = CRT.DIM
+        visible = True
 
-    _draw_text(surf, text, txt_color, x, y, font_size)
+    lbl_surf = label_font.render(label, True, TEXT_LABEL)
+    surface.blit(lbl_surf, (x, y))
+    lx = x + lbl_surf.get_width() + 8
 
-
-# ================================================================
-#  Отрисовка экрана
-# ================================================================
-
-def _draw_status(surf, ui: UiState, w: int):
-    """Верхняя статусная зона."""
-    x = ZONE_MARGIN_X
-
-    _draw_text(surf, "БЮРО ТОПОНИМИЧЕСКОЙ ПРОВЕРКИ", CRT.BORDER_ON, x, 12, FNT_TITLE)
-    _draw_line(surf, x, 42, w - x)
-
-    y = 58
-    _draw_text(surf, f"УРОВЕНЬ  {ui.level:02d}", CRT.LABEL, x, y, FNT_STATUS)
-    _draw_text(surf, f"ХОДОВ   {ui.moves_made}/{ui.target_moves}", CRT.LABEL, x + 280, y, FNT_STATUS)
-
-    player_color = CRT.GREEN
-    if ui.life_blink_timer > 0 and ui.life_blink_side == "player":
-        player_color = CRT.RED
-
-    robot_color = CRT.AMBER
-    if ui.life_blink_timer > 0 and ui.life_blink_side == "robot":
-        robot_color = CRT.RED
-
-    plives = _life_str(ui.player_lives, ui.max_player_lives, "#", "-")
-    rlive = _life_str(ui.robot_lives, ui.max_robot_lives, "#", "-")
-
-    _draw_text(surf, f"ИНСПЕКТОР [{plives}]", player_color, x, y + 22, FNT_STATUS)
-    _draw_text(surf, f"РОБОТ     [{rlive}]", robot_color, x + 420, y + 22, FNT_STATUS)
+    current = max(0, min(current, max_lives))
+    sq_size = 22
+    gap = 8
+    for i in range(max_lives):
+        ix = lx + i * (sq_size + gap)
+        if i < current and visible:
+            pygame.draw.rect(surface, color, (ix, y, sq_size, sq_size), border_radius=4)
+        else:
+            pygame.draw.rect(surface, BORDER_COLOR, (ix, y, sq_size, sq_size), 2, border_radius=4)
 
 
-def _draw_data(surf, ui: UiState, w: int):
-    """Основная зона данных."""
-    x = ZONE_MARGIN_X
-    y = ZONE_TOP_H + ZONE_SEP + 10
+def _draw_button(surface, text, font, x, y, w, h, state=chr(34) + chr(110) + chr(111) + chr(114) + chr(109) + chr(97) + chr(108) + chr(34)):
+    colors_map = {
+        chr(34) + chr(110) + chr(111) + chr(114) + chr(109) + chr(97) + chr(108) + chr(34): (BUTTON_BG, TEXT_MAIN),
+        chr(34) + chr(104) + chr(111) + chr(118) + chr(101) + chr(114) + chr(34): (BUTTON_HOVER, TEXT_MAIN),
+        chr(34) + chr(97) + chr(99) + chr(116) + chr(105) + chr(118) + chr(101) + chr(34): (BUTTON_ACTIVE, TEXT_MAIN),
+        chr(34) + chr(100) + chr(105) + chr(115) + chr(97) + chr(98) + chr(108) + chr(101) + chr(100) + chr(34): (BUTTON_DISABLED, TEXT_DIM),
+    }
+    bg, txt_color = colors_map.get(state, colors_map[chr(34) + chr(110) + chr(111) + chr(114) + chr(109) + chr(97) + chr(108) + chr(34)])
+    pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=6)
+    bc = BORDER_ACTIVE if state != chr(34) + chr(100) + chr(105) + chr(115) + chr(97) + chr(98) + chr(108) + chr(101) + chr(100) + chr(34) else BORDER_COLOR
+    pygame.draw.rect(surface, bc, (x, y, w, h), 2, border_radius=6)
+    surf = font.render(text, True, txt_color)
+    sx = x + (w - surf.get_width()) // 2
+    sy = y + (h - surf.get_height()) // 2
+    surface.blit(surf, (sx, sy))
+    return surf
 
-    # БУКВА
-    _draw_text(surf, "БУКВА:", CRT.LABEL, x, y, FNT_BODY)
-    if ui.required_letter:
-        big = ui.required_letter.upper()
-        f = _font(FNT_BIG_LETTER)
-        s = f.render(big, True, CRT.GREEN)
-        glow = s.copy()
-        glow.set_alpha(50)
-        for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-            surf.blit(glow, (40 + dx, y - 10 + dy))
-        surf.blit(s, (40, y - 10))
+
+def _draw_letter_block(surface, letter, active, x, y):
+    bg = PANEL_LIGHT
+    border = BORDER_ACTIVE if active else BORDER_COLOR
+    _draw_rounded_panel(surface, x, y, 160, 160, bg, border, 2, 10)
+    if letter:
+        font = _load_font(FONT_BIG_LETTER)
+        surf = font.render(letter.upper(), True, TEXT_MAIN)
+        sx = x + (160 - surf.get_width()) // 2
+        sy = y + (160 - surf.get_height()) // 2
+        surface.blit(surf, (sx, sy))
+def _load_font(size: int, bold=False):
+    try:
+        font = pygame.font.Font(FONT_PATH, size)
+        font.set_bold(bold)
+        return font
+    except (pygame.error, OSError):
+        try:
+            return pygame.font.SysFont('consolas,dejavusansmono,ubuntu mono', size, bold=bold)
+        except pygame.error:
+            return pygame.font.Font(None, size)
+
+
+def _draw_text(surface, text, font, color, x, y):
+    surf = font.render(text, True, color)
+    surface.blit(surf, (x, y))
+    return surf.get_height()
+
+
+def _draw_text_centered(surface, text, font, color, x, y, width):
+    surf = font.render(text, True, color)
+    surf_x = x + (width - surf.get_width()) // 2
+    surface.blit(surf, (surf_x, y))
+
+
+def _draw_rounded_panel(surface, x, y, w, h, bg_color, border_color, border_width=2, radius=8):
+    pygame.draw.rect(surface, bg_color, (x, y, w, h), border_radius=radius)
+    pygame.draw.rect(surface, border_color, (x, y, w, h), border_width, border_radius=radius)
+
+
+def _draw_lives(surface, current, max_lives, color, x, y, label, label_font, life_font, blink_timer=0, blink_active=False):
+    if blink_active and blink_timer > 0:
+        visible = (blink_timer % 6) < 3
     else:
-        _draw_text(surf, "—", CRT.DIM, 140, y, FNT_BODY)
-    y += 45
-
-    # Разделитель
-    _draw_line(surf, x, y, w - x)
-    y += 12
-
-    # Город игрока
-    if ui.player_city:
-        _draw_text(surf, "ВАШ ГОРОД:", CRT.LABEL, x, y, FNT_BODY)
-        _draw_text(surf, ui.player_city.upper(), CRT.MAIN, 160, y, FNT_CITY)
-        y += 44
-
-    # Ответ робота
-    if ui.robot_answer:
-        _draw_text(surf, "РОБОТ:", CRT.LABEL, x, y, FNT_BODY)
-        _draw_text(surf, ui.robot_answer.upper(), CRT.AMBER, 120, y, FNT_CITY)
-        y += 44
-
-    # Сообщение
-    if ui.message:
-        msg_color = CRT.DIM
-        low = ui.message.lower()
-        if any(w in low for w in ("ошибк", "не существ", "теряет", "неверн")):
-            msg_color = CRT.RED
-        elif any(w in low for w in ("соврал", "ложь", "нарушен")):
-            msg_color = CRT.AMBER
-        elif any(w in low for w in ("раскрыт", "поздрав", "побед", "отключ")):
-            msg_color = CRT.GREEN
-
-        _draw_text(surf, "СООБЩЕНИЕ:", CRT.LABEL, x, y, FNT_BODY)
-        _draw_text(surf, ui.message, msg_color, 160, y, FNT_BODY)
-        y += 32
-
-    # Лицо робота
-    y += 6
-    face = _get_robot_face(ui)
-    _draw_text(surf, f"РОБОТ: {face}   СТАТУС: {ui.robot_face.upper()}",
-               CRT.DIM, x, y, FNT_FACE)
-    y += 24
-
-    # Разделитель
-    _draw_line(surf, x, y, w - x)
-    y += 10
-
-    # Лог
-    if ui.log:
-        _draw_text(surf, "ЛОГ:", CRT.LABEL, x, y, FNT_BODY)
-        y += 18
-        for entry in ui.log:
-            _draw_text(surf, f"> {entry}", CRT.DIM, x + 10, y, FNT_LOG)
-            y += 18
-    y += 8
+        visible = True
+    lbl_surf = label_font.render(label, True, TEXT_LABEL)
+    surface.blit(lbl_surf, (x, y))
+    lx = x + lbl_surf.get_width() + 8
+    current = max(0, min(current, max_lives))
+    sq_size = 22
+    gap = 8
+    for i in range(max_lives):
+        ix = lx + i * (sq_size + gap)
+        if i < current and visible:
+            pygame.draw.rect(surface, color, (ix, y, sq_size, sq_size), border_radius=4)
+        else:
+            pygame.draw.rect(surface, BORDER_COLOR, (ix, y, sq_size, sq_size), 2, border_radius=4)
 
 
-def _draw_bottom(surf, ui: UiState, w: int, h: int):
-    """Нижняя командная зона."""
-    mode = ui.mode
-    y = h - 10
-
-    if mode == "playing_input":
-        prompt = ui.input_prompt or ">"
-        text = prompt + ui.input_text
-        blink = (int(pygame.time.get_ticks() / 500) % 2) == 1
-        if blink:
-            text += chr(9608)
-        _draw_text(surf, text, CRT.INPUT_TEXT, ZONE_MARGIN_X, h - 55, FNT_CMD)
-
-    elif mode == "playing_menu":
-        y = h - 10 - len(ui.menu_items) * 28
-        for i, item in enumerate(ui.menu_items):
-            _draw_terminal_item(surf, item, i == ui.menu_index, True, w, y, FNT_CMD)
-            y += 28
-
-    elif mode == "playing_confirm":
-        cx = w // 2
-        _draw_text_cx(surf, "ПОДТВЕРДИТЬ ОБВИНЕНИЕ?", CRT.AMBER, cx, h - 100, FNT_MODAL)
-        y = h - 65
-        _draw_terminal_item(surf, "НЕТ", True, True, w, y, FNT_CMD)
-        y += 30
-        _draw_terminal_item(surf, "ДА", False, True, w, y, FNT_CMD, danger=True)
-
-    elif mode == "playing_waiting":
-        blink = (int(pygame.time.get_ticks() / 500) % 2) == 0
-        text = "[ НАЖМИТЕ ENTER ]" if blink else "[           ]"
-        _draw_text_cx(surf, text, CRT.LABEL, w // 2, h - 50, FNT_CMD)
-
-    elif mode == "loading_level":
-        cx = w // 2
-        ly = h // 2 - 60
-        for i, line in enumerate(ui.loading_lines[:ui.loading_index + 1]):
-            _draw_text_cx(surf, f"> {line}", CRT.MAIN, cx, ly + i * 24, FNT_CMD)
-
-    elif mode == "level_complete":
-        cx = w // 2
-        y = h // 2 - 25
-        _draw_text_cx(surf, "РОБОТ ОТКЛЮЧЁН", CRT.GREEN, cx, y - 35, FNT_MODAL)
-        _draw_text_cx(surf, f"УРОВЕНЬ {ui.level:02d} ПРОЙДЕН", CRT.MAIN, cx, y, FNT_MODAL)
-        _draw_text_cx(surf, "> СЛЕДУЮЩИЙ УРОВЕНЬ", True, True, w, y + 50, FNT_CMD)
-
-    elif mode == "level_defeated":
-        cx = w // 2
-        y = h // 2 - 25
-        _draw_text_cx(surf, "ИНСПЕКТОР ОТСТРАНЁН", CRT.RED, cx, y - 35, FNT_MODAL)
-        _draw_text_cx(surf, "ВЫ ПОТЕРЯЛИ ВСЕ ЖИЗНИ", CRT.AMBER, cx, y, FNT_MODAL)
-        _draw_text_cx(surf, "> ПОВТОРИТЬ УРОВЕНЬ", True, True, w, y + 50, FNT_CMD)
-        _draw_text_cx(surf, "  ВЫЙТИ", False, False, w, y + 80, FNT_CMD)
-
-    elif mode == "final_victory":
-        cx = w // 2
-        _draw_text_cx(surf, "★ ПОБЕДА ★", CRT.GREEN, cx, h // 2 - 60, FNT_MODAL)
-        _draw_text_cx(surf, "ВЫ ПОБЕДИЛИ РОБОТА НА ВСЕХ 10 УРОВНЯХ", CRT.AMBER, cx, h // 2 - 25, FNT_BODY)
-        y = h // 2 + 10
-        _draw_text_cx(surf, f"ХОДОВ: {ui.moves_made}", CRT.DIM, cx, y, FNT_CMD)
-        _draw_text_cx(surf, "[ ENTER — В МЕНЮ ]", CRT.LABEL, cx, y + 50, FNT_CMD)
-
-    elif mode == "final_defeat":
-        cx = w // 2
-        _draw_text_cx(surf, "ИНСПЕКТОР ОТСТРАНЁН НАВСЕГДА", CRT.RED, cx, h // 2 - 20, FNT_MODAL)
-        _draw_text_cx(surf, "[ ENTER — В МЕНЮ ]", CRT.LABEL, cx, h // 2 + 30, FNT_CMD)
-
-    elif mode == "start_screen":
-        # Старт не рисуем — есть boot screen
-        pass
+def _draw_button(surface, text, font, x, y, w, h, state='normal'):
+    colors_map = {'normal': (BUTTON_BG, TEXT_MAIN), 'hover': (BUTTON_HOVER, TEXT_MAIN), 'active': (BUTTON_ACTIVE, TEXT_MAIN), 'disabled': (BUTTON_DISABLED, TEXT_DIM)}
+    bg, txt_color = colors_map.get(state, colors_map['normal'])
+    pygame.draw.rect(surface, bg, (x, y, w, h), border_radius=6)
+    bc = BORDER_ACTIVE if state != 'disabled' else BORDER_COLOR
+    pygame.draw.rect(surface, bc, (x, y, w, h), 2, border_radius=6)
+    surf = font.render(text, True, txt_color)
+    sx = x + (w - surf.get_width()) // 2
+    sy = y + (h - surf.get_height()) // 2
+    surface.blit(surf, (sx, sy))
+    return surf
 
 
-def render_frame(surf, ui: UiState, w: int, h: int):
-    surf.fill(CRT.BG)
-    if ui.mode != "start_screen":
-        _draw_status(surf, ui, w)
-        _draw_line(surf, 0, ZONE_TOP_H, w, CRT.BORDER)
-        _draw_data(surf, ui, w)
-        _draw_line(surf, 0, ZONE_TOP_H + 520, w, CRT.BORDER)
-        _draw_bottom(surf, ui, w, h)
-    _apply_crt_effects(surf, w, h, ui)
+def _draw_letter_block(surface, letter, active, x, y):
+    bg = PANEL_LIGHT
+    border = BORDER_ACTIVE if active else BORDER_COLOR
+    _draw_rounded_panel(surface, x, y, 160, 160, bg, border, 2, 10)
+    if letter:
+        font = _load_font(FONT_BIG_LETTER)
+        surf = font.render(letter.upper(), True, TEXT_MAIN)
+        sx = x + (160 - surf.get_width()) // 2
+        sy = y + (160 - surf.get_height()) // 2
+        surface.blit(surf, (sx, sy))
+
+
+def _draw_robot_face(surface, robot_state, x, y, size=120):
+    cx = x + size // 2
+    head_w = 80
+    head_h = 70
+    antenna_top = y + 5
+    pygame.draw.line(surface, BORDER_COLOR, (cx, y + head_h - 10), (cx, antenna_top), 2)
+    pygame.draw.circle(surface, BORDER_COLOR, (cx, antenna_top), 4)
+    head_x = cx - head_w // 2
+    head_y = antenna_top + 8
+    pygame.draw.rect(surface, PANEL_LIGHT, (head_x, head_y, head_w, head_h), border_radius=10)
+    pygame.draw.rect(surface, BORDER_COLOR, (head_x, head_y, head_w, head_h), 2, border_radius=10)
+    if robot_state == "lie_exposed":
+        eye_color = DANGER_RED
+        mouth_color = DANGER_RED
+    elif robot_state == "player_error":
+        eye_color = ACCENT_GREEN
+        mouth_color = ACCENT_GREEN
+    elif robot_state == "answered":
+        eye_color = ACCENT_AMBER
+        mouth_color = TEXT_MAIN
+    else:
+        eye_color = ACCENT_AMBER
+        mouth_color = TEXT_DIM
+    eye_size = 8
+    eye_y = head_y + 22
+    left_eye_x = cx - 18
+    right_eye_x = cx + 18
+    pygame.draw.circle(surface, eye_color, (left_eye_x, eye_y), eye_size)
+    pygame.draw.circle(surface, eye_color, (right_eye_x, eye_y), eye_size)
+    pygame.draw.circle(surface, BG_COLOR, (left_eye_x, eye_y), 3)
+    pygame.draw.circle(surface, BG_COLOR, (right_eye_x, eye_y), 3)
+    mouth_y = head_y + 48
+    if robot_state == "player_error":
+        pygame.draw.arc(surface, mouth_color, (cx - 15, mouth_y - 5, 30, 16), 3.14, 6.28, 2)
+    elif robot_state == "lie_exposed":
+        pygame.draw.line(surface, mouth_color, (cx - 8, mouth_y), (cx + 8, mouth_y), 2)
+    else:
+        pygame.draw.line(surface, mouth_color, (cx - 12, mouth_y), (cx + 12, mouth_y), 2)
+
+
+def _draw_scanlines(surface, width, height):
+    scanline_surf = pygame.Surface((width, height))
+    scanline_surf.set_alpha(30)
+    for y in range(0, height, 3):
+        pygame.draw.line(scanline_surf, (0, 0, 0), (0, y), (width, y))
+    surface.blit(scanline_surf, (0, 0))
+
+
+def _draw_flash(surface, color, alpha, duration):
+    if duration <= 0:
+        return
+    flash_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
+    flash_surf.set_alpha(min(60, alpha * duration // 12))
+    flash_surf.fill(color)
+    surface.blit(flash_surf, (0, 0), special_flags=pygame.BLEND_RGBA_ADD)
+
+
+def _draw_modal(surface, title, text_lines, accent_color, button_text="ENTER"):
+    overlay_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
+    overlay_surf.set_alpha(180)
+    overlay_surf.fill(BG_COLOR)
+    surface.blit(overlay_surf, (0, 0))
+    modal_w = 500
+    modal_h = 280
+    modal_x = (WINDOW_WIDTH - modal_w) // 2
+    modal_y = (WINDOW_HEIGHT - modal_h) // 2
+    _draw_rounded_panel(surface, modal_x, modal_y, modal_w, modal_h, PANEL_COLOR, BORDER_ACTIVE, 3, 10)
+    title_font = _load_font(FONT_MODAL_TITLE)
+    title_surf = title_font.render(title, True, accent_color)
+    title_x = modal_x + (modal_w - title_surf.get_width()) // 2
+    surface.blit(title_surf, (title_x, modal_y + 30))
+    text_font = _load_font(FONT_MODAL_TEXT)
+    ty = modal_y + 80
+    for line in text_lines:
+        line_surf = text_font.render(line, True, TEXT_MAIN)
+        line_x = modal_x + (modal_w - line_surf.get_width()) // 2
+        surface.blit(line_surf, (line_x, ty))
+        ty += 30
+    btn_font = _load_font(FONT_BUTTON)
+    btn_surf = btn_font.render(button_text, True, TEXT_DIM)
+    btn_x = modal_x + (modal_w - btn_surf.get_width()) // 2
+    surface.blit(btn_surf, (btn_x, modal_y + modal_h - 40))
+
+
+def _get_message_color(message):
+    if not message:
+        return TEXT_MAIN
+    low = message.lower()
+    if any(w in low for w in ("соврал", "не существует", "теряете", "проигран", "ошиблись", "нет в базе", "уже использовал")):
+        return DANGER_RED
+    if any(w in low for w in ("пройден", "поздравляем", "победа", "раскрыта", "обвинили")):
+        return ACCENT_GREEN
+    if any(w in low for w in ("ждет", "введите", "доступных", "замена")):
+        return ACCENT_AMBER
+    return TEXT_MAIN
+
+
+def _draw_top_panel(surface, state, fonts):
+    title_font = fonts[0]
+    hud_font = fonts[1]
+    label_font = fonts[2]
+    _draw_rounded_panel(surface, TOP_X, TOP_Y, TOP_W, TOP_H, PANEL_COLOR, BORDER_COLOR, 2, PANEL_RADIUS)
+    game_title = "ГОРОДА: ЛОЖЬ"
+    level_text = f"УРОВЕНЬ {state.level}"
+    _draw_text(surface, game_title, hud_font, TEXT_LABEL, TOP_X + 20, TOP_Y + 12)
+    _draw_text(surface, level_text, hud_font, TEXT_MAIN, TOP_X + 20, TOP_Y + 40)
+    moves_text = f"ХОДОВ: {state.moves_used}"
+    target_text = f"ЦЕЛЬ: {state.target_moves}"
+    _draw_text_centered(surface, moves_text, hud_font, TEXT_MAIN, TOP_X + TOP_W // 2 - 150, TOP_Y + 12, 300)
+    _draw_text_centered(surface, target_text, hud_font, TEXT_LABEL, TOP_X + TOP_W // 2 - 150, TOP_Y + 40, 300)
+    player_lives_text = "ИНСПЕКТОР"
+    robot_lives_text = "РОБОТ"
+    _draw_lives(surface, state.player_lives, state.max_player_lives, ACCENT_GREEN,
+                TOP_X + TOP_W - 250, TOP_Y + 12, player_lives_text,
+                label_font, _load_font(22),
+                state.life_blink_timer, state.life_blink_active)
+    _draw_lives(surface, state.robot_lives, state.max_robot_lives, ACCENT_AMBER,
+                TOP_X + TOP_W - 250, TOP_Y + 50, robot_lives_text,
+                label_font, _load_font(22))
+
+
+def _draw_left_panel(surface, state, fonts):
+    title_font = fonts[0]
+    body_font = fonts[3]
+    city_font = fonts[4]
+    label_font = fonts[2]
+    _draw_rounded_panel(surface, LEFT_PANEL_X, CENTER_Y, LEFT_PANEL_W, LEFT_PANEL_H, PANEL_COLOR, BORDER_COLOR, 2, PANEL_RADIUS)
+    _draw_text(surface, "ПРОТОКОЛ ПРОВЕРКИ", title_font, TEXT_LABEL, LEFT_PANEL_X + 20, CENTER_Y + 16)
+    letter_y = CENTER_Y + 60
+    _draw_letter_block(surface, state.required_letter, state.mode == "input", LEFT_PANEL_X + 20, letter_y)
+    info_x = LEFT_PANEL_X + 200
+    info_y = letter_y + 20
+    if state.last_player_city:
+        _draw_text(surface, "ВАШ ГОРОД:", label_font, TEXT_LABEL, info_x, info_y)
+        _draw_text(surface, state.last_player_city, city_font, TEXT_MAIN, info_x, info_y + 28)
+        info_y += 70
+    if state.robot_answer:
+        _draw_text(surface, "РОБОТ:", label_font, TEXT_LABEL, info_x, info_y)
+        _draw_text(surface, state.robot_answer, city_font, ACCENT_AMBER, info_x, info_y + 28)
+        info_y += 70
+    status_texts = {"input": "ОЖИДАНИЕ ВВОДА", "menu": "ОЖИДАНИЕ РЕШЕНИЯ", "accusation": "ОБВИНЕНИЕ", "lie_missed": "ЛОЖЬ ПРОПУЩЕНА"}
+    status = status_texts.get(state.mode, "ОЖИДАНИЕ")
+    _draw_text(surface, "СТАТУС:", label_font, TEXT_LABEL, info_x, info_y)
+    _draw_text(surface, status, body_font, TEXT_DIM, info_x, info_y + 28)
+    msg_color = _get_message_color(state.message)
+    msg_y = CENTER_Y + LEFT_PANEL_H - 60
+    if state.message:
+        for line in state.message.split(chr(10)):
+            _draw_text(surface, line, body_font, msg_color, LEFT_PANEL_X + 20, msg_y)
+            msg_y += 28
+
+
+def _draw_right_panel(surface, state, fonts):
+    title_font = fonts[0]
+    body_font = fonts[3]
+    label_font = fonts[2]
+    log_font = fonts[5]
+    _draw_rounded_panel(surface, RIGHT_PANEL_X, CENTER_Y, RIGHT_PANEL_W, RIGHT_PANEL_H, PANEL_COLOR, BORDER_COLOR, 2, PANEL_RADIUS)
+    _draw_text(surface, "РОБОТ-АРХИВАРИУС", title_font, TEXT_LABEL, RIGHT_PANEL_X + 20, CENTER_Y + 16)
+    robot_size = 120
+    robot_x = RIGHT_PANEL_X + (RIGHT_PANEL_W - robot_size) // 2
+    robot_y = CENTER_Y + 60
+    _draw_robot_face(surface, state.robot_state, robot_x, robot_y, robot_size)
+    status_y = robot_y + robot_size + 30
+    status_labels = {"idle": "ОЖИДАНИЕ", "answered": "ОТВЕТ ПОЛУЧЕН", "player_error": "ИГРОК ОШИБСЯ", "lie_exposed": "ЛОЖЬ РАСКРЫТА"}
+    status = status_labels.get(state.robot_state, "ОЖИДАНИЕ")
+    _draw_text(surface, "СТАТУС:", label_font, TEXT_LABEL, RIGHT_PANEL_X + 20, status_y)
+    _draw_text(surface, status, body_font, TEXT_DIM, RIGHT_PANEL_X + 20, status_y + 28)
+    log_y = status_y + 70
+    for i, log_entry in enumerate(state.log):
+        if i >= 3:
+            break
+        short = log_entry[:60] + "..." if len(log_entry) > 60 else log_entry
+        _draw_text(surface, "> " + short, log_font, TEXT_DIM, RIGHT_PANEL_X + 20, log_y + i * 24)
+
+
+def _draw_bottom_panel(surface, state, fonts, mouse_pos=None):
+    input_font = fonts[4]
+    button_font = fonts[5]
+    log_font = fonts[5]
+    _draw_rounded_panel(surface, BOTTOM_X, BOTTOM_Y, BOTTOM_W, BOTTOM_H, PANEL_COLOR, BORDER_COLOR, 2, PANEL_RADIUS)
+    if state.mode == "menu":
+        btn_w = 180
+        btn_h = 40
+        btn_y = BOTTOM_Y + 20
+        accuse_x = BOTTOM_X + BOTTOM_W - btn_w - 40
+        accept_x = accuse_x - btn_w - 20
+        hover_accuse = False
+        hover_accept = False
+        if mouse_pos:
+            mx, my = mouse_pos
+            hover_accept = accept_x <= mx <= accept_x + btn_w and btn_y <= my <= btn_y + btn_h
+            hover_accuse = accuse_x <= mx <= accuse_x + btn_w and btn_y <= my <= btn_y + btn_h
+        _draw_button(surface, "[1] ПРИНЯТЬ", button_font, accept_x, btn_y, btn_w, btn_h, "hover" if hover_accept else "normal")
+        _draw_button(surface, "[2] ОБВИНИТЬ", button_font, accuse_x, btn_y, btn_w, btn_h, "hover" if hover_accuse else "normal")
+        _draw_text(surface, "ENTER -- ПОДТВЕРДИТЬ    F1 -- ОБВИНИТЬ", log_font, TEXT_DIM, BOTTOM_X + 20, BOTTOM_Y + BOTTOM_H - 30)
+    elif state.mode == "input":
+        input_w = BOTTOM_W - 400
+        input_h = 50
+        input_x = BOTTOM_X + 20
+        input_y = BOTTOM_Y + 20
+        border = BORDER_ACTIVE
+        _draw_rounded_panel(surface, input_x, input_y, input_w, input_h, INPUT_BG, border, 2, 6)
+        if not state.prompt:
+            placeholder = "ВВЕДИТЕ ГОРОД..."
+            _draw_text(surface, placeholder, input_font, TEXT_DIM, input_x + 15, input_y + 11)
+        else:
+            _draw_text(surface, state.prompt, input_font, TEXT_MAIN, input_x + 15, input_y + 11)
+        btn_w = 220
+        btn_h = 50
+        btn_x = input_x + input_w + 20
+        btn_y = input_y
+        hover = False
+        if mouse_pos:
+            mx, my = mouse_pos
+            hover = btn_x <= mx <= btn_x + btn_w and btn_y <= my <= btn_y + btn_h
+        _draw_button(surface, "ОБВИНИТЬ ВО ЛЖИ", button_font, btn_x, btn_y, btn_w, btn_h, "hover" if hover else "normal")
+    elif state.mode == "pause":
+        _draw_text_centered(surface, state.prompt or "НАЖМИТЕ ENTER", button_font, ACCENT_AMBER, BOTTOM_X, BOTTOM_Y + BOTTOM_H // 2 - 15, BOTTOM_W)
+    elif state.mode == "start":
+        _draw_text_centered(surface, "ВВЕДИТЕ НАЧАТЬ ДЛЯ СТАРТА", log_font, TEXT_DIM, BOTTOM_X, BOTTOM_Y + BOTTOM_H // 2 - 10, BOTTOM_W)
+
+
+# ==================== Основной рендер ====================
+
+def pygame_render(state, screen, fonts, mouse_pos=None):
+    screen.fill(BG_COLOR)
+
+    # Обновление эффектов
+    if state.flash_timer > 0:
+        state.flash_timer -= 1
+    if state.shake_timer > 0:
+        state.shake_timer -= 1
+    if state.life_blink_timer > 0:
+        state.life_blink_timer -= 1
+        if state.life_blink_timer <= 0:
+            state.life_blink_active = False
+
+    # Тряска
+    shake_x, shake_y = 0, 0
+    if state.shake_timer > 0:
+        import random as rng
+        r = rng.Random()
+        shake_x = r.randint(-3, 3)
+        shake_y = r.randint(-3, 3)
+
+    offset_surf = pygame.transform.scale(screen, (WINDOW_WIDTH, WINDOW_HEIGHT))
+    offset_surf.fill(BG_COLOR)
+
+    # Отрисовка панелей
+    _draw_top_panel(offset_surf, state, fonts)
+    _draw_left_panel(offset_surf, state, fonts)
+    _draw_right_panel(offset_surf, state, fonts)
+    _draw_bottom_panel(offset_surf, state, fonts, mouse_pos)
+
+    # Вспышка (семантический id цвета -> RGB)
+    if state.flash_timer > 0 and state.flash_color:
+        flash_rgb = FLASH_COLORS.get(state.flash_color)
+        if flash_rgb is not None:
+            _draw_flash(offset_surf, flash_rgb, 60, state.flash_timer)
+
+    # Модальное окно
+    if state.mode in ("start_level", "level_won", "level_lost", "game_final"):
+        modal_colors = {
+            "start_level": ACCENT_AMBER,
+            "level_won": ACCENT_GREEN,
+            "level_lost": DANGER_RED,
+            "game_final": ACCENT_GREEN,
+        }
+        accent = modal_colors.get(state.mode, ACCENT_GREEN)
+        titles = {
+            "start_level": f"УРОВЕНЬ {state.level}",
+            "level_won": "РОБОТ ОТКЛЮЧЁН",
+            "level_lost": "ИНСПЕКТОР ОТСТРАНЁН",
+            "game_final": "ИГРА ПРОЙДЕНА",
+        }
+        texts = {
+            "start_level": [
+                f"УРОВЕНЬ {state.level}",
+                "",
+                "Начиная с этого уровня робот может солгать.",
+            ],
+            "level_won": [
+                "РОБОТ ОТКЛЮЧЁН",
+                "",
+                "Уровень пройден.",
+            ],
+            "level_lost": [
+                "ИНСПЕКТОР ОТСТРАНЁН",
+                "",
+                "Вы потеряли все жизни.",
+            ],
+            "game_final": [
+                "ПОЗДРАВЛЯЕМ!",
+                "",
+                "Вы прошли все уровни.",
+            ],
+        }
+        _draw_modal(offset_surf, titles.get(state.mode, ""), texts.get(state.mode, [""]), accent)
+
+        # Сканирующие линии
+        _draw_scanlines(offset_surf, WINDOW_WIDTH, WINDOW_HEIGHT)
+
+    # Применяем тряску
+    if shake_x != 0 or shake_y != 0:
+        offset_surf = offset_surf.copy()  # копируем поверхность
+        shifted = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
+        shifted.fill(BG_COLOR)
+        shifted.blit(offset_surf, (shake_x, shake_y))
+        screen.blit(shifted, (0, 0))
+    else:
+        screen.blit(offset_surf, (0, 0))
 
 
 # ================================================================
@@ -421,472 +556,195 @@ class TerminalInput:
     def state(self):
         return self.game.ui
 
-    # ---- Звуки ----
+    def _render(self):
+        pygame_render(self.state, self.screen, self.fonts, self.mouse_pos)
+        pygame.display.flip()
 
-    def _check_sounds(self):
-        ui = self.state
-        if ui.robot_face == "player_ok" and self._prev_face != "player_ok":
-            play_sound("success", 0.5)
-        if ui.robot_face == "player_bad" and self._prev_face != "player_bad":
-            play_sound("error", 0.5)
-        if ui.player_lives < self._prev_lives_p:
-            play_sound("life_loss", 0.5)
-        if ui.mode != self._prev_mode and self._prev_mode:
-            play_switch()
-        self._prev_face = ui.robot_face
-        self._prev_lives_p = ui.player_lives
-        self._prev_mode = ui.mode
-
-    # ---- Обновление таймеров ----
-
-    def update_timers(self, dt: float):
-        ui = self.state
-        if ui.mode not in ("start_screen",):
-            ui.robot_blink_timer -= dt
-            if ui.robot_blink_timer <= 0:
-                ui.robot_blinking = False
-            if not ui.robot_blinking:
-                ui.robot_next_blink -= dt
-                if ui.robot_next_blink <= 0:
-                    ui.robot_blinking = True
-                    ui.robot_blink_timer = 0.1
-                    ui.robot_next_blink = random.uniform(2.5, 5.0)
-        if ui.flash_timer > 0:
-            ui.flash_timer -= dt
-            if ui.flash_timer < 0:
-                ui.flash_timer = 0
-        if ui.shake_timer > 0:
-            ui.shake_timer -= dt
-            if ui.shake_timer < 0:
-                ui.shake_timer = 0
-            else:
-                ui.shake_offset_x = random.randint(-2, 2)
-                ui.shake_offset_y = random.randint(-2, 2)
-        if ui.life_blink_timer > 0:
-            ui.life_blink_timer -= dt
-        if ui.mode == "loading_level":
-            ui.loading_timer -= dt
-            if ui.loading_timer <= 0 and ui.loading_index < len(ui.loading_lines) - 1:
-                ui.loading_index += 1
-                ui.loading_timer = 0.2
-
-    # ---- Обработка клавиатуры (кадр за кадром) ----
-
-    def _key_to_char(self, key: int) -> Optional[str]:
-        """Преобразовать pygame keycode в символ буквы."""
-        if pygame.K_a <= key <= pygame.K_z:
-            return chr(ord('a') + key - pygame.K_a)
-        if pygame.K_0 <= key <= pygame.K_9:
-            return chr(ord('0') + key - pygame.K_0)
-        return None
-
-    def process_keyboard(self):
-        """Обработать нажатия клавиш через pygame.key.get_pressed().
-
-        Добавляем букву ТОЛЬКО при нажатии (edge detection), не при удержании.
-        ENTER отправляет результат в input_queue.
-        """
-        ui = self.state
-        if ui.mode not in ("input", "playing_input"):
-            return
-
-        pressed = {k for k, v in pygame.key.get_pressed().items() if v}
-        new_presses = pressed - self._prev_pressed
-
-        for key in new_presses:
-            if key == pygame.K_RETURN:
-                city = ui.input_text.strip()
-                ui.input_text = ""
-                self.input_queue.put(city if city else "1")
-            elif key == pygame.K_BACKSPACE:
-                ui.input_text = ui.input_text[:-1]
-            elif key == pygame.K_ESCAPE:
-                ui.input_text = ""
-            else:
-                ch = self._key_to_char(key)
-                if ch:
-                    ui.input_text += ch
-
-        # Обновляем множество нажатых клавиш
-        self._prev_pressed = pressed
-
-    # ---- Обработка клавиш ----
-
-    def on_key(self, key: int) -> Optional[str]:
-        """Обработать клавишу. Вернуть строку для game.run() или None."""
-        ui = self.state
-        mode = ui.mode
-
-        # game.run() напрямую ставит режим "input" (через player_move).
-        # Обработка ввода города в этом режиме.
-        if mode == "input":
-            if key == pygame.K_RETURN:
-                city = ui.input_text.strip()
-                ui.input_text = ""
-                return city if city else None
-            if key == pygame.K_BACKSPACE:
-                ui.input_text = ui.input_text[:-1]
-                return None
-            if key == pygame.K_ESCAPE:
-                ui.input_text = ""
-                return None
-            return None  # навигация или ничего
-
-        # game.run() напрямую ставит режим "menu" (через wait_for_choice)
-        if mode == "menu":
-            if key == pygame.K_UP:
-                ui.menu_index = max(0, ui.menu_index - 1)
-                play_switch()
-            elif key == pygame.K_DOWN:
-                ui.menu_index = min(len(ui.menu_items) - 1, ui.menu_index + 1)
-                play_switch()
-            elif key == pygame.K_RETURN:
-                return "1" if ui.menu_index == 0 else "2"
-            return None
-
-        # game.run() напрямую ставит режим "pause" (через ask для перехода между уровнями)
-        if mode == "pause":
-            if key == pygame.K_RETURN:
-                return "continue"
-            return None
-
-        if mode == "start_screen":
-            if key == pygame.K_RETURN:
-                self.game.ui._start_done = True
-                return "start"  # сигнал начать игру
-
-        elif mode == "loading_level":
-            if key == pygame.K_RETURN:
-                if ui.loading_index < len(ui.loading_lines) - 1:
-                    ui.loading_index += 1
-                    ui.loading_timer = 0.1
-                    play_switch()
-                return None
-
-        elif mode == "playing_menu":
-            if key == pygame.K_UP:
-                ui.menu_index = max(0, ui.menu_index - 1)
-                play_switch()
-                return None  # просто навигация
-            if key == pygame.K_DOWN:
-                ui.menu_index = min(len(ui.menu_items) - 1, ui.menu_index + 1)
-                play_switch()
-                return None
-            if key == pygame.K_RETURN:
-                # Возвращаем "1" или "2" — то, что expect game.run()
-                idx = ui.menu_index
-                return "1" if idx == 0 else "2"
-
-        elif mode == "playing_input":
-            if key == pygame.K_RETURN:
-                city = ui.input_text.strip()
-                ui.input_text = ""
-                return city if city else None  # город для game.run()
-            if key == pygame.K_BACKSPACE:
-                ui.input_text = ui.input_text[:-1]
-                return None
-            if key == pygame.K_ESCAPE:
-                ui.input_text = ""
-                return None
-
-        elif mode == "playing_confirm":
-            if key == pygame.K_UP:
-                ui.menu_index = 0
-                play_switch()
-            elif key == pygame.K_DOWN:
-                ui.menu_index = 1
-                play_switch()
-            elif key == pygame.K_RETURN:
-                # "2" = подтвердить обвинение (ДА)
-                return "2" if ui.menu_index == 1 else "1"
-            elif key == pygame.K_ESCAPE:
-                return "1"  # отмена = НЕТ
-            return None
-
-        elif mode == "playing_waiting":
-            if key == pygame.K_RETURN:
-                return "continue"  # переход к след. уровню
-
-        elif mode == "level_complete":
-            if key == pygame.K_RETURN:
-                return "next_level"
-
-        elif mode == "level_defeated":
-            if key == pygame.K_RETURN:
-                return "retry" if ui.menu_index == 0 else "menu"
-
-        elif mode == "final_victory":
-            if key == pygame.K_RETURN:
-                return "menu"
-
-        return None
-
-    # ==== TERMINAL SIGNALS (не передавать в game.run) ====
-    TERMINAL_SIGNALS = frozenset(["start", "continue", "next_level", "retry", "menu"])
-
-    # Режимы, которые game.run() устанавливает напрямую.
-    # Они НЕ обрабатываются через on_key — просто показываются на экране.
-    GAME_SET_MODES = frozenset(["input", "menu", "pause", "start",
-                                 "level_complete", "level_defeated",
-                                 "final_victory", "final_defeat"])
-
-    def is_terminal_signal(self, result: str) -> bool:
-        """Проверить, является ли результат сигналом терминала."""
-        return result in self.TERMINAL_SIGNALS
-
-    def on_char(self, ch: str):
-        ui = self.state
-        if ui.mode == "playing_input":
-            ui.input_text += ch
-            play_key_click()
-            return ""
-        if ui.mode == "playing_menu":
-            ui.mode = "playing_input"
-            ui.input_text = ch
-            return ""
-        return ""
-
-    # ---- Callable для game.run() ----
-
-    def __call__(self, prompt: str) -> str:
-        """Вызывается game.run() когда нужен ввод.
-
-        Блокируется на input_queue.get() пока pygame-цикл не отправит ввод.
-        """
-        return self.input_queue.get()  # блокируется пока pygame-цикл не put()
-
-
-# ================================================================
-#  Стартовый экран
-# ================================================================
-
-def _draw_boot(surf, timer: float, w: int, h: int):
-    cx = w // 2
-    y = h // 2 - 80
-
-    lines = [
-        ("СИСТЕМА ЗАГРУЗКИ БЮРО v2.047", CRT.BORDER_ON, 0),
-        ("ИНИЦИАЛИЗАЦИЯ МОНИТОРА...", CRT.MAIN, 400),
-        ("ПРОВЕРКА ПАМЯТИ... OK", CRT.MAIN, 800),
-        ("ЗАГРУЗКА БАЗЫ ГОРОДОВ... 12847 ЗАПИСЕЙ", CRT.MAIN, 1200),
-        ("СИСТЕМА ГОТОВА.", CRT.GREEN, 1800),
-    ]
-
-    for text, color, delay in lines:
-        if timer < delay:
-            continue
-        _draw_text_cx(surf, text, color, cx, y, FNT_CMD)
-        y += 32
-
-    if timer >= 2400:
-        blink = (int(timer / 500) % 2) == 0
-        if blink:
-            _draw_text_cx(surf, "[ НАЖМИТЕ ENTER ]", CRT.LABEL, cx, y + 20, FNT_CMD)
-
-
-# ================================================================
-#  Правила
-# ================================================================
-
-def _draw_rules(surf, w: int, h: int):
-    x = ZONE_MARGIN_X
-    cx = w // 2
-    y = 40
-
-    _draw_text_cx(surf, "ПРАВИЛА ИГРЫ", CRT.BORDER_ON, cx, y, FNT_MODAL)
-    y += 10
-    _draw_line(surf, x, y, w - x)
-    y += 18
-
-    rules = [
-        "ВЫ И РОБОТ ПО ОЧЕРЕДИ НАЗЫВАЕТЕ РОССИЙСКИЕ ГОРОДА.",
-        "КАЖДЫЙ СЛЕДУЮЩИЙ ГОРОД ДОЛЖЕН НАЧИНАТЬСЯ НА",
-        "ПОСЛЕДНЮЮ БУКВУ ПРЕДЫДУЩЕГО ГОРОДА.",
-        "",
-        "РОБОТ ИНОГДА ОТВЕЧАЕТ ВЫДУМАННЫМИ ГОРОДАМИ.",
-        "ВАША ЗАДАЧА — РАСКРЫТЬ ЛОЖЬ И ОБВИНИТЬ РОБОТА.",
-        "",
-        "ЕСЛИ РОБОТ СОВРАЛ, А ВЫ НЕ ЗАМЕТИЛИ — ТЕРЯЕТЕ ЖИЗНЬ.",
-        "ЕСЛИ ОШИБОЧНО ОБВИНИЛИ ЧЕСТНОГО РОБОТА — ТЕРЯЕТЕ ЖИЗНЬ.",
-        "",
-        "УРОВНЕЙ: 10    ЖИЗНИ ИНСПЕКТОРА: 3",
-        "ЖИЗНИ РОБОТА: 1 (УР.1), 3 (УР.2-10)",
-    ]
-
-    for rule in rules:
-        if rule == "":
-            y += 5
-        elif rule.startswith("УРОВНЕЙ:") or rule.startswith("ЖИЗНИ"):
-            _draw_text_cx(surf, rule, CRT.AMBER, cx, y, FNT_CMD)
-        else:
-            _draw_text_cx(surf, rule, CRT.DIM, cx, y, FNT_BODY)
-        y += 22
-
-    y += 15
-    _draw_text_cx(surf, "[ BACKSPACE — В МЕНЮ ]", CRT.LABEL, cx, y, FNT_CMD)
-
-
-# ================================================================
-#  Главный цикл
-# ================================================================
-
-def pygame_session(game):
-    from game import ExitGame, RestartGame, AutoTest, StartGame, RestartLevel
-
-    pygame.init()
-    pygame.mouse.set_visible(False)
-    load_sounds()
-    play_sound("boot", 0.3)
-    pygame.time.delay(200)
-    play_tune_in()
-
-    screen = pygame.display.set_mode((WINDOW_W, WINDOW_H))
-    pygame.display.set_caption("ГОРОДА ПРОТИВ РОБОТА — БЮРО ТПП")
-    clock = pygame.time.Clock()
-
-    inp = TerminalInput(screen, game)
-
-    phase = "boot"   # boot → menu → rules → game
-    menu_index = 0
-    boot_start = pygame.time.get_ticks()
-    game_running = False  # флаг чтобы не вызывать game.run() каждый кадр
-    game_thread: Optional[threading.Thread] = None  # поток для game.run()
-
-    while True:
-        now = pygame.time.get_ticks()
-        dt = (now - boot_start) / 1000.0  # время в секундах от начала цикла
-        boot_start = now
-
-        # ===== ОБРАБОТКА СОБЫТИЙ =====
-        if phase == "game":
-            # В фазе игры НЕ обрабатываем события здесь —
-            # все события обрабатываются ВНЕШНЕ через inp.__call__()
-            # внутри game.run() → ask() → input_fn()
-            # Здесь ТОЛЬКО проверяем Quit БЕЗ очистки очереди событий
-            if pygame.event.peek(pygame.QUIT):
-                for event in pygame.event.get():
-                    if event.type == pygame.QUIT:
-                        pygame.quit()
-                        stop_all()
-                        sys.exit(0)
-        else:
-            # Вне фазы игры — полная обработка событий
+    def _read_text_line(self, state, clock):
+        text_buf = ""
+        cursor_blink = False
+        cursor_timer = 0
+        while True:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
-                    pygame.quit()
-                    stop_all()
-                    sys.exit(0)
-
+                    raise SystemExit(0)
                 if event.type == pygame.KEYDOWN:
-                    if phase == "boot":
-                        if event.key == pygame.K_RETURN and now >= 2400:
-                            phase = "menu"
-                            play_switch()
+                    if event.key == pygame.K_RETURN:
+                        return text_buf.strip()
+                    if event.key == pygame.K_BACKSPACE:
+                        text_buf = text_buf[:-1]
+                    elif event.key == pygame.K_ESCAPE:
+                        text_buf = ""
+                    elif event.unicode and len(event.unicode) == 1:
+                        text_buf += event.unicode
+            dt = clock.get_time()
+            cursor_timer += dt
+            if cursor_timer > 500:
+                cursor_blink = not cursor_blink
+                cursor_timer = 0
+            pygame_render(state, self.screen, self.fonts, self.mouse_pos)
+            input_y = BOTTOM_Y + 25
+            display = state.prompt + text_buf
+            if cursor_blink:
+                display = display + chr(9608)
+            surf = self.font.render(display, True, TEXT_MAIN)
+            self.screen.blit(surf, (BOTTOM_X + 35, input_y))
+            pygame.display.flip()
+            clock.tick(60)
+        return text_buf.strip()
 
-                    elif phase == "game":
-                        # Клавиатура обрабатывается через process_keyboard() каждый кадр
-                        pass
+    def _read_menu(self, state, clock):
+        while True:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    raise SystemExit(0)
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_1:
+                        return "1"
+                    if event.key == pygame.K_2:
+                        return "2"
+                    if event.key == pygame.K_RETURN:
+                        continue
+                    if event.unicode and len(event.unicode) == 1:
+                        return self._read_text_line(state, clock)
+            pygame_render(state, self.screen, self.fonts, self.mouse_pos)
+            pygame.display.flip()
+            clock.tick(60)
+        return ""
 
-                    elif phase == "menu":
-                        if event.key == pygame.K_UP:
-                            menu_index = max(0, menu_index - 1)
-                        elif event.key == pygame.K_DOWN:
-                            menu_index = min(1, menu_index + 1)
-                        elif event.key == pygame.K_RETURN:
-                            if menu_index == 0:
-                                phase = "game"
-                                play_switch()
-                            elif menu_index == 1:
-                                phase = "rules"
+    def _read_enter(self, state, clock):
+        while True:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    raise SystemExit(0)
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_RETURN:
+                        return ""
+                    if event.unicode and len(event.unicode) == 1:
+                        return self._read_text_line(state, clock)
+            pygame_render(state, self.screen, self.fonts, self.mouse_pos)
+            pygame.display.flip()
+            clock.tick(60)
+        return ""
 
-                    elif phase == "rules":
-                        if event.key == pygame.K_BACKSPACE:
-                            phase = "menu"
-                            menu_index = 0
-                            play_switch()
-
-                    elif phase in ("victory", "defeat"):
-                        if event.key == pygame.K_RETURN:
-                            phase = "menu"
-                            play_switch()
-
-                elif event.type == pygame.TEXTINPUT:
-                    if phase == "menu":
-                        ch = event.text
-                        if ch and len(ch) == 1 and menu_index == 0:
-                            phase = "game"
-                            play_switch()
-
-        # ===== ОТРИСОВКА =====
-        screen.fill(CRT.BG)
-
-        if phase == "boot":
-            _draw_boot(screen, now, WINDOW_W, WINDOW_H)
-
-        elif phase == "menu":
-            x = ZONE_MARGIN_X
-            y = 60
-            _draw_text(screen, "ГОРОДА ПРОТИВ РОБОТА", CRT.BORDER_ON, x, y, FNT_TITLE)
-            y += 15
-            _draw_text(screen, "[ терминал инспектора // bureau v2.047 ]", CRT.DIM, x, y, FNT_STATUS)
-            y += 45
-            _draw_line(screen, x, y, WINDOW_W - x)
-            y += 25
-
-            items = ["НАЧАТЬ ИГРУ", "ПРАВИЛА"]
-            for i, label in enumerate(items):
-                _draw_terminal_item(screen, label, i == menu_index, True, WINDOW_W, y, FNT_CMD)
-                y += 32
-
-            blink = (int(pygame.time.get_ticks() / 500) % 2) == 0
-            if blink:
-                _draw_text(screen, "СТРЕЛКИ ВВЕРХ/ВНИЗ + ENTER", CRT.DIM, x, y, FNT_STATUS)
-
-        elif phase == "rules":
-            _draw_rules(screen, WINDOW_W, WINDOW_H)
-
-        elif phase == "game":
-            inp.update_timers(dt)
-            inp._check_sounds()
-            inp.process_keyboard()
-            render_frame(screen, game.ui, WINDOW_W, WINDOW_H)
-
-            # game.run() вызывается в отдельном потоке
-            if not game_running:
-                game.input_fn = inp
-                game.print_fn = lambda text: None
-                game_running = True
-                game_thread = threading.Thread(target=game.run, daemon=True)
-                game_thread.start()
-
-            # Проверка завершения game-потока
-            if game_thread and not game_thread.is_alive():
-                # game.run() завершилась — проверить результат
-                if phase == "game":
-                    if game.ui.player_lives <= 0:
-                        phase = "defeat"
-                    elif game.level_config.number >= config.TOTAL_LEVELS:
-                        phase = "victory"
-                    else:
-                        phase = "menu"
-                game_running = False
-                game_thread = None
-
-        elif phase == "victory":
-            render_frame(screen, game.ui, WINDOW_W, WINDOW_H)
-
-        elif phase == "defeat":
-            render_frame(screen, game.ui, WINDOW_W, WINDOW_H)
-
-        # CRT-эффекты поверх всего
-        _apply_crt_effects(screen, WINDOW_W, WINDOW_H, game.ui)
-
-        pygame.display.flip()
-        clock.tick(60)
+    def __call__(self, prompt):
+        state = self.state
+        state.prompt = prompt
+        low = prompt.lower()
+        if "действие" in low or "перезапустить" in low:
+            result = self._read_menu(state, pygame.time.Clock())
+            self._render()
+            return result
+        if "enter" in low:
+            result = self._read_enter(state, pygame.time.Clock())
+            self._render()
+            return result
+        result = self._read_text_line(state, pygame.time.Clock())
+        self._render()
+        return result
 
 
-# ================================================================
-#  Экспорт
-# ================================================================
-# main.py делает: from ui_pygame import pygame_session
+# ==================== Игровой цикл ====================
 
+def pygame_session(game):
+    from game import ExitGame, RestartGame, AutoTest, StartGame
+
+    pygame.init()
+    screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
+    pygame.display.set_caption("Города против робота")
+    clock = pygame.time.Clock()
+    font_regular = _load_font(22)
+    font_bold = _load_font(24, bold=True)
+    font_small = _load_font(18)
+    font_title = _load_font(30)
+    font_city = _load_font(36)
+    font_input = _load_font(28)
+    font_button = _load_font(24)
+    fonts = (font_title, font_bold, font_small, font_city, font_input, font_button)
+
+    adapter = PygameInputAdapter(screen, font_regular, game, font_bold, font_regular, font_small)
+    adapter.fonts = fonts
+    game.input_fn = adapter
+    game.print_fn = lambda text: None
+
+    adapter.mouse_pos = None
+    running = True
+    finished_message = ""
+
+    try:
+        game.run()
+        finished_message = "Игра завершена."
+    except ExitGame:
+        finished_message = "Игра завершена."
+    except RestartGame:
+        raise
+    except AutoTest:
+        raise
+    except StartGame:
+        for level in range(1, 11):
+            game.ui.mode = "input"
+            game.ui.last_player_city = ""
+            game.ui.robot_answer = ""
+            game.ui.required_letter = ""
+            game.ui.message = f"УРОВЕНЬ {level}. Назовите любой российский город."
+            game.ui.actions = ()
+            game.ui.log.clear()
+
+            try:
+                result = game.play_level(level)
+            except RestartGame:
+                raise
+            except AutoTest:
+                raise
+            except ExitGame:
+                finished_message = "Игра завершена."
+                break
+
+            pygame_render(game.ui, screen, fonts, adapter.mouse_pos)
+            pygame.display.flip()
+            clock.tick(30)
+
+            game.total_stats.moves_used += result.stats.moves_used
+            game.total_stats.robot_lies += result.stats.robot_lies
+            game.total_stats.lies_revealed += result.stats.lies_revealed
+            game.total_stats.lies_missed += result.stats.lies_missed
+            game.total_stats.wrong_accusations += result.stats.wrong_accusations
+
+            if result.won:
+                if level == 10:
+                    game.print_final()
+                    finished_message = "Поздравляем! Вы прошли все уровни."
+                    break
+                game.ui.mode = "pause"
+                game.ui.actions = ()
+                game.ui.prompt = ""
+                waiting = True
+                while waiting:
+                    for event in pygame.event.get():
+                        if event.type == pygame.QUIT:
+                            finished_message = "Игра завершена."
+                            waiting = False
+                            break
+                        if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
+                            waiting = False
+                            break
+                    if not waiting:
+                        break
+                    pygame_render(game.ui, screen, fonts, adapter.mouse_pos)
+                    pygame.display.flip()
+                    clock.tick(60)
+                if not waiting:
+                    break
+                continue
+
+            finished_message = "УРОВЕНЬ ПРОИГРАН."
+            break
+
+    game.ui.message = finished_message
+    game.ui.actions = ()
+    game.ui.prompt = ""
+    pygame_render(game.ui, screen, fonts, adapter.mouse_pos)
+    pygame.display.flip()
+    clock.tick(30)
+    pygame.time.delay(1500)
+    pygame.quit()
