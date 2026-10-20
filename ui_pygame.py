@@ -703,6 +703,9 @@ def pygame_session(game):
     pygame.display.set_caption("ГОРОДА ПРОТИВ РОБОТА — БЮРО ТПП")
     clock = pygame.time.Clock()
 
+    # Включаем TEXTINPUT события для ввода букв
+    pygame.event.enable_event(pygame.TEXTINPUT)
+
     inp = TerminalInput(screen, game)
 
     phase = "boot"   # boot → menu → rules → game
@@ -777,6 +780,11 @@ def pygame_session(game):
                         if ch and len(ch) == 1 and menu_index == 0:
                             phase = "game"
                             play_switch()
+                    elif phase == "game" and ui.mode == "input":
+                        # Добавляем введённые буквы в input_text для ввода города
+                        ch = event.text
+                        if ch and len(ch) == 1:
+                            ui.input_text += ch
 
         # ===== ОТРИСОВКА =====
         screen.fill(CRT.BG)
