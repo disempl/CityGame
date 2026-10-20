@@ -415,6 +415,7 @@ class TerminalInput:
         self._prev_mode = ""
         self._pending_result: Optional[str] = None  # результат, ждущий прочтения
         self.input_queue: queue.Queue = queue.Queue()  # очередь для ввода из pygame-цикла
+        self._prev_pressed: set = set()  # клавиши, нажатые в предыдущем кадре
 
     @property
     def state(self):
@@ -468,6 +469,46 @@ class TerminalInput:
             if ui.loading_timer <= 0 and ui.loading_index < len(ui.loading_lines) - 1:
                 ui.loading_index += 1
                 ui.loading_timer = 0.2
+
+    # ---- Обработка клавиатуры (кадр за кадром) ----
+
+    def _key_to_char(self, key: int) -> Optional[str]:
+        """Преобразовать pygame keycode в символ буквы."""
+        if pygame.K_a <= key <= pygame.K_z:
+            return chr(ord('a') + key - pygame.K_a)
+        if pygame.K_0 <= key <= pygame.K_9:
+            return chr(ord('0') + key - pygame.K_0)
+        return None
+
+    def process_keyboard(self):
+        """Обработать нажатия клавиш через pygame.key.get_pressed().
+
+        Добавляем букву ТОЛЬКО при нажатии (edge detection), не при удержании.
+        ENTER отправляет результат в input_queue.
+        """
+        ui = self.state
+        if ui.mode not in ("input", "playing_input"):
+            return
+
+        pressed = {k for k, v in pygame.key.get_pressed().items() if v}
+        new_presses = pressed - self._prev_pressed
+
+        for key in new_presses:
+            if key == pygame.K_RETURN:
+                city = ui.input_text.strip()
+                ui.input_text = ""
+                self.input_queue.put(city if city else "1")
+            elif key == pygame.K_BACKSPACE:
+                ui.input_text = ui.input_text[:-1]
+            elif key == pygame.K_ESCAPE:
+                ui.input_text = ""
+            else:
+                ch = self._key_to_char(key)
+                if ch:
+                    ui.input_text += ch
+
+        # Обновляем множество нажатых клавиш
+        self._prev_pressed = pressed
 
     # ---- Обработка клавиш ----
 
@@ -743,16 +784,8 @@ def pygame_session(game):
                             play_switch()
 
                     elif phase == "game":
-                        # Фаза игры: передаём ввод в game-поток через queue
-                        result = inp.on_key(event.key)
-                        if result is not None:
-                            inp.input_queue.put(result)
-                        else:
-                            # Неуправляемая клавиша (буква) — добавляем в input_text
-                            if hasattr(event, 'unicode') and event.unicode:
-                                ui = game.ui
-                                if ui.mode == "input":
-                                    ui.input_text += event.unicode
+                        # Клавиатура обрабатывается через process_keyboard() каждый кадр
+                        pass
 
                     elif phase == "menu":
                         if event.key == pygame.K_UP:
@@ -815,6 +848,7 @@ def pygame_session(game):
         elif phase == "game":
             inp.update_timers(dt)
             inp._check_sounds()
+            inp.process_keyboard()
             render_frame(screen, game.ui, WINDOW_W, WINDOW_H)
 
             # game.run() вызывается в отдельном потоке
