@@ -152,7 +152,7 @@ class SoundManager:
         channel = pygame.mixer.find_channel(True)
         if channel:
             channel.set_volume(vol)
-            sound.play(maxloops=0, channel=channel)
+            channel.play(sound)
             self._channels[name] = channel
 
     def play_ui_blip(self):
