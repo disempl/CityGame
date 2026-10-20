@@ -97,6 +97,9 @@ def pygame_session_crt(game):
     # Состояние
     running = True
     game_finished = threading.Event()
+    # Инициализируем начальный экран
+    renderer.set_screen_mode(ScreenMode.START_SCREEN)
+    renderer.start_screen_transition()
 
     def _run_game():
         """Запуск game.run() в фоновом потоке."""
@@ -190,7 +193,7 @@ def pygame_session_crt(game):
         if hasattr(game, 'ui') and game.ui:
             ui = game.ui
 
-            # Определяем режим экрана
+            # Определяем режим экрана — всегда обновляем current_screen
             if ui.mode == "start":
                 if not isinstance(renderer.current_screen, object) or \
                    type(renderer.current_screen).__name__ != "StartScreen":
@@ -201,6 +204,10 @@ def pygame_session_crt(game):
                     if not isinstance(renderer.current_screen, object) or \
                        type(renderer.current_screen).__name__ != "GameplayScreen":
                         renderer.set_screen_mode(ScreenMode.GAMEPLAY)
+
+            # Если current_screen ещё не установлен — рисуем заглушку
+            elif not renderer.current_screen:
+                renderer.set_screen_mode(ScreenMode.START_SCREEN)
 
             # Обновляем данные рендерера
             renderer.update_data(
