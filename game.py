@@ -100,6 +100,8 @@ class Game:
         # Отслеживание использованных городов для системы подсказок
         self.used_cities: set[str] = set()
         logger.info("Игра инициализирована. RANDOM_SEED=%s", config.RANDOM_SEED)
+        # Флаг для вывода логирования в stdout
+        self._log_enabled: bool = True
 
     # ==================== Канал сообщений ====================
 
@@ -108,6 +110,25 @@ class Game:
         if text:
             self.print_fn(text)
         logger.debug("[%s] %s", "LVL%d" % self.level_config.number, text)
+
+    def _log(self, level: str, msg: str) -> None:
+        """Вывести лог-сообщение и в stdout."""
+        ts = __import__('time').strftime('%H:%M:%S')
+        print(f"[{ts}] {level}: {msg}", flush=True)
+        logger.info(msg)
+
+    def _log_event(self, event: str, details: Optional[str] = None) -> None:
+        """Записать событие игрового цикла."""
+        msg = f"[{self.level_config.number}] {event}"
+        if details:
+            msg += f" | {details}"
+        self._log("EVENT", msg)
+
+    def _log_input(self, prompt: str, value: Optional[str]) -> None:
+        """Записать результат ввода от input_fn."""
+        safe_val = repr(value[:30]) if value else "None"
+        safe_prompt = repr(prompt[:40])
+        logger.info("INPUT: prompt=%s → value=%s", safe_prompt, safe_val)
 
     def _sync_ui(self) -> None:
         """Синхронизировать экранное состояние с текущими параметрами уровня."""
@@ -153,20 +174,19 @@ class Game:
                 raise ExitGame
             return ""
         normalized = value.strip().lower()
-        if normalized == EXIT_COMMAND:
-            self.tell("Игра завершена.")
-            raise ExitGame
-        if normalized == RESTART_COMMAND:
-            self.tell("Полный перезапуск игры.")
-            raise RestartGame
         if normalized == RESTART_LEVEL_COMMAND:
             self.tell("Перезапуск текущего уровня.")
             raise RestartLevel
         if normalized == AUTO_TEST_COMMAND:
             self.tell("Запуск автотестирования...")
             raise AutoTest
+        if normalized == EXIT_COMMAND:
+            self.tell("Игра завершена.")
+            raise ExitGame
         if normalized == START_COMMAND:
-            raise StartGame
+            # Команда "начать" обрабатывается только в show_start_screen()
+            # Здесь она просто игнорируется — возвращаем как обычный ввод
+            pass
         if normalized == "список" or normalized == "история":
             self.ui.show_history = not self.ui.show_history
             if self.ui.show_history:
@@ -617,12 +637,24 @@ class Game:
         self.tell("")
         self.tell("=" * 50)
         self.ui.actions = ("Начать игру", "Введите «начать» для старта")
-        self.ask("Введите «начать» для старта: ")
+
+        # Ждём ввода "начать"
+        while True:
+            raw = self.ask("Введите «начать» для старта: ")
+            if raw.strip().lower() == START_COMMAND:
+                self.ui.mode = "playing_input"
+                self.ui.message = "Уровень 1. Назовите любой российский город."
+                # Помощник для игрока
+                self.tell("Игра началась! Первый ход — назовите любой российский город.")
+                self.tell("(Город на последнюю букву предыдущего. Первый ход — любой.)")
+                # Помечаем что старт показан
+                self._start_done = True
+                return
 
     def run(self) -> None:
         """Полная игра: уровни 1..TOTAL_LEVELS с переходами и финалом."""
         # Показываем экран приветствия (если не пропущен)
-        if not getattr(self.ui, '_start_done', False):
+        if not getattr(self, '_start_done', False):
             self.show_start_screen()
 
         level = 1
