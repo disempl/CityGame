@@ -10,7 +10,7 @@ class TestParseArgs(unittest.TestCase):
 
     def test_no_args_defaults_to_stream(self) -> None:
         with patch("main.argparse.ArgumentParser.parse_args") as mock_parse:
-            mock_parse.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False)
+            mock_parse.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False, verbose=False)
             from main import parse_args
             args = parse_args()
             self.assertFalse(args.curses)
@@ -18,7 +18,7 @@ class TestParseArgs(unittest.TestCase):
 
     def test_curses_flag(self) -> None:
         with patch("main.argparse.ArgumentParser.parse_args") as mock_parse:
-            mock_parse.return_value = argparse.Namespace(curses=True, pygame=False, self_test=False)
+            mock_parse.return_value = argparse.Namespace(curses=True, pygame=False, self_test=False, verbose=False)
             from main import parse_args
             args = parse_args()
             self.assertTrue(args.curses)
@@ -26,7 +26,7 @@ class TestParseArgs(unittest.TestCase):
 
     def test_pygame_flag(self) -> None:
         with patch("main.argparse.ArgumentParser.parse_args") as mock_parse:
-            mock_parse.return_value = argparse.Namespace(curses=False, pygame=True, self_test=False)
+            mock_parse.return_value = argparse.Namespace(curses=False, pygame=True, self_test=False, verbose=False)
             from main import parse_args
             args = parse_args()
             self.assertFalse(args.curses)
@@ -34,7 +34,7 @@ class TestParseArgs(unittest.TestCase):
 
     def test_both_flags(self) -> None:
         with patch("main.argparse.ArgumentParser.parse_args") as mock_parse:
-            mock_parse.return_value = argparse.Namespace(curses=True, pygame=True, self_test=False)
+            mock_parse.return_value = argparse.Namespace(curses=True, pygame=True, self_test=False, verbose=False)
             from main import parse_args
             args = parse_args()
             self.assertTrue(args.curses)
@@ -42,14 +42,14 @@ class TestParseArgs(unittest.TestCase):
 
     def test_short_curses_flag(self) -> None:
         with patch("main.argparse.ArgumentParser.parse_args") as mock_parse:
-            mock_parse.return_value = argparse.Namespace(curses=True, pygame=False, self_test=False)
+            mock_parse.return_value = argparse.Namespace(curses=True, pygame=False, self_test=False, verbose=False)
             from main import parse_args
             args = parse_args()
             self.assertTrue(args.curses)
 
     def test_short_pygame_flag(self) -> None:
         with patch("main.argparse.ArgumentParser.parse_args") as mock_parse:
-            mock_parse.return_value = argparse.Namespace(curses=False, pygame=True, self_test=False)
+            mock_parse.return_value = argparse.Namespace(curses=False, pygame=True, self_test=False, verbose=False)
             from main import parse_args
             args = parse_args()
             self.assertTrue(args.pygame)
@@ -57,7 +57,7 @@ class TestParseArgs(unittest.TestCase):
     def test_has_required_attributes(self) -> None:
         # Убедимся что парсер создаёт объект с нужными атрибутами
         with patch("main.argparse.ArgumentParser.parse_args") as mock_parse:
-            mock_parse.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False)
+            mock_parse.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False, verbose=False)
             from main import parse_args
             args = parse_args()
             self.assertTrue(hasattr(args, "curses"))
@@ -73,7 +73,7 @@ class TestMainExceptions(unittest.TestCase):
 
         with patch("city_utils.load_game_data", return_value=({}, {})):
             with patch("main.parse_args") as mock_args:
-                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False)
+                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False, verbose=False)
                 with patch("game.Game") as mock_game_cls:
                     mock_game = MagicMock()
                     mock_game.run.side_effect = ExitGame()
@@ -88,7 +88,7 @@ class TestMainExceptions(unittest.TestCase):
         """KeyboardInterrupt должен ловиться и возвращать 0."""
         with patch("city_utils.load_game_data", return_value=({}, {})):
             with patch("main.parse_args") as mock_args:
-                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False)
+                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False, verbose=False)
                 with patch("game.Game") as mock_game_cls:
                     mock_game = MagicMock()
                     mock_game.run.side_effect = KeyboardInterrupt()
@@ -104,7 +104,7 @@ class TestMainExceptions(unittest.TestCase):
 
         with patch("city_utils.load_game_data", return_value=({}, {})):
             with patch("main.parse_args") as mock_args:
-                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False)
+                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False, verbose=False)
                 with patch("game.Game") as mock_game_cls:
                     mock_game = MagicMock()
                     mock_game.run.side_effect = StartGame()
@@ -120,7 +120,7 @@ class TestMainExceptions(unittest.TestCase):
 
         with patch("city_utils.load_game_data", return_value=({}, {})):
             with patch("main.parse_args") as mock_args:
-                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False)
+                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False, verbose=False)
                 with patch("game.Game") as mock_game_cls:
                     mock_game = MagicMock()
                     mock_game.run.side_effect = RestartGame()
@@ -141,7 +141,7 @@ class TestMainExceptions(unittest.TestCase):
 
         with patch("city_utils.load_game_data", return_value=({}, {})):
             with patch("main.parse_args") as mock_args:
-                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False)
+                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False, verbose=False)
                 with patch("game.Game") as mock_game_cls:
                     mock_game = MagicMock()
                     mock_game.run.side_effect = AutoTest()
@@ -158,7 +158,7 @@ class TestMainExceptions(unittest.TestCase):
         from city_utils import DataLoadError
         with patch("city_utils.load_game_data", side_effect=DataLoadError("File not found")):
             with patch("main.parse_args") as mock_args:
-                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False)
+                mock_args.return_value = argparse.Namespace(curses=False, pygame=False, self_test=False, verbose=False)
 
                 from main import main
                 result = main()
@@ -168,7 +168,7 @@ class TestMainExceptions(unittest.TestCase):
         """При --curses должен вызваться main_curses."""
         with patch("city_utils.load_game_data", return_value=({}, {})):
             with patch("main.parse_args") as mock_args:
-                mock_args.return_value = argparse.Namespace(curses=True, pygame=False, self_test=False)
+                mock_args.return_value = argparse.Namespace(curses=True, pygame=False, self_test=False, verbose=False)
                 with patch("game.Game") as mock_game_cls:
                     mock_game = MagicMock()
                     mock_game_cls.return_value = mock_game
@@ -183,7 +183,7 @@ class TestMainExceptions(unittest.TestCase):
         """При --pygame должен вызваться pygame_session."""
         with patch("city_utils.load_game_data", return_value=({}, {})):
             with patch("main.parse_args") as mock_args:
-                mock_args.return_value = argparse.Namespace(curses=False, pygame=True, self_test=False)
+                mock_args.return_value = argparse.Namespace(curses=False, pygame=True, self_test=False, verbose=False)
                 with patch("game.Game") as mock_game_cls:
                     mock_game = MagicMock()
                     mock_game_cls.return_value = mock_game

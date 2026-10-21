@@ -122,6 +122,7 @@ class StartScreen:
     """Экран с правилами игры и командой «начать»."""
 
     def __init__(self):
+        _log.info("Создание экрана StartScreen")
         self.font_title = get_font(28)
         self.font_body = get_font(20)
         self.font_cmd = get_font(22)
@@ -133,41 +134,45 @@ class StartScreen:
         )
 
     def render(self, screen: pygame.Surface):
-        # Заголовок
-        title = self.font_title.render(
-            "БЮРО ТОПОНИМИЧЕСКОЙ ПРОВЕРКИ", True, PHOSPHOR_GREEN)
-        _blit_centered(screen, title, 120)
+        try:
+            # Заголовок
+            title = self.font_title.render(
+                "БЮРО ТОПОНИМИЧЕСКОЙ ПРОВЕРКИ", True, PHOSPHOR_GREEN)
+            _blit_centered(screen, title, 120)
 
-        subtitle = self.font_body.render(
-            'ИГРА "ГОРОДА ПРОТИВ РОБОТА"', True, PHOSPHOR_DIM)
-        _blit_centered(screen, subtitle, 160)
+            subtitle = self.font_body.render(
+                'ИГРА "ГОРОДА ПРОТИВ РОБОТА"', True, PHOSPHOR_DIM)
+            _blit_centered(screen, subtitle, 160)
 
-        # Правила
-        rules = [
-            "",
-            "ПРАВИЛА:",
-            "– По очереди называйте города России.",
-            "– Следующий город начинается на",
-            "  последнюю букву предыдущего.",
-            "– Робот может соврать. Раскройте!",
-            "– Обвинение: клавиша 2 или выбор.",
-            "",
-            "УРОВЕНЕЙ: 10",
-            "ЖИЗНЕЙ ИНСПЕКТОРА: 3",
-        ]
+            # Правила
+            rules = [
+                "",
+                "ПРАВИЛА:",
+                "– По очереди называйте города России.",
+                "– Следующий город начинается на",
+                "  последнюю букву предыдущего.",
+                "– Робот может соврать. Раскройте!",
+                "– Обвинение: клавиша 2 или выбор.",
+                "",
+                "УРОВЕНЕЙ: 10",
+                "ЖИЗНЕЙ ИНСПЕКТОРА: 3",
+            ]
 
-        y = 220
-        for rule in rules:
-            if rule == "ПРАВИЛА:":
-                color = ACCENT_AMBER
-            else:
-                color = PHOSPHOR_DIM
-            surf = self.font_body.render(rule, True, color)
-            screen.blit(surf, (WINDOW_WIDTH // 2 - surf.get_width() // 2, y))
-            y += 26
+            y = 220
+            for rule in rules:
+                if rule == "ПРАВИЛА:":
+                    color = ACCENT_AMBER
+                else:
+                    color = PHOSPHOR_DIM
+                surf = self.font_body.render(rule, True, color)
+                screen.blit(surf, (WINDOW_WIDTH // 2 - surf.get_width() // 2, y))
+                y += 26
 
-        # Команда
-        self.row_group.render(screen)
+            # Команда
+            self.row_group.render(screen)
+        except Exception:
+            _log.exception("StartScreen.render упал с исключением")
+            raise
 
     def get_actions(self) -> ActionRowGroup:
         return self.row_group
@@ -184,6 +189,7 @@ class LevelStartScreen:
 
     def __init__(self, level: int, target_moves: int,
                  player_lives: int, robot_lives: int):
+        _log.info("Создание экрана LevelStartScreen")
         self.level = level
         self.target_moves = target_moves
         self.player_lives = player_lives
@@ -201,30 +207,34 @@ class LevelStartScreen:
         )
 
     def render(self, screen: pygame.Surface):
-        y = 150
+        try:
+            y = 150
 
-        title = self.font_title.render(f"УРОВЕНЬ {self.level:02d}", True, PHOSPHOR_GREEN)
-        _blit_centered(screen, title, y)
-        y += 50
+            title = self.font_title.render(f"УРОВЕНЬ {self.level:02d}", True, PHOSPHOR_GREEN)
+            _blit_centered(screen, title, y)
+            y += 50
 
-        target = self.font_body.render(f"ЦЕЛЬ: {self.target_moves}", True, PHOSPHOR_DIM)
-        _blit_centered(screen, target, y)
-        y += 40
+            target = self.font_body.render(f"ЦЕЛЬ: {self.target_moves}", True, PHOSPHOR_DIM)
+            _blit_centered(screen, target, y)
+            y += 40
 
-        # Жизни
-        pl = self.font_body.render(
-            f"ЖИЗНИ ИНСПЕКТОРА: [{'#' * self.player_lives}{'-' * (3 - self.player_lives)}]",
-            True, PHOSPHOR_GREEN)
-        _blit_centered(screen, pl, y)
-        y += 30
+            # Жизни
+            pl = self.font_body.render(
+                f"ЖИЗНИ ИНСПЕКТОРА: [{'#' * self.player_lives}{'-' * (3 - self.player_lives)}]",
+                True, PHOSPHOR_GREEN)
+            _blit_centered(screen, pl, y)
+            y += 30
 
-        rl = self.font_body.render(
-            f"ЖИЗНИ РОБОТА: [{'#' * self.robot_lives}{'-' * (3 - self.robot_lives)}]",
-            True, ACCENT_AMBER)
-        _blit_centered(screen, rl, y)
+            rl = self.font_body.render(
+                f"ЖИЗНИ РОБОТА: [{'#' * self.robot_lives}{'-' * (3 - self.robot_lives)}]",
+                True, ACCENT_AMBER)
+            _blit_centered(screen, rl, y)
 
-        # Команда
-        self.row_group.render(screen)
+            # Команда
+            self.row_group.render(screen)
+        except Exception:
+            _log.exception("LevelStartScreen.render упал с исключением")
+            raise
 
     def get_actions(self) -> ActionRowGroup:
         return self.row_group
@@ -240,6 +250,7 @@ class GameplayScreen:
     """Основной игровой экран."""
 
     def __init__(self):
+        _log.info("Создание экрана GameplayScreen")
         self.font_hud = get_font(18)
         self.font_body = get_font(20)
         self.font_city = get_font(30)
@@ -323,6 +334,7 @@ class GameplayScreen:
         self.banner_timer = duration_ms // 16.67  # в кадры при 60fps
 
     def update(self, dt_ms: int):
+        _log.debug("GameplayScreen.update(dt_ms=%d)", dt_ms)
         # Robot face
         self.robot_face.update(dt_ms)
 
@@ -361,32 +373,36 @@ class GameplayScreen:
             self.typewriter_active = False
 
     def render(self, screen: pygame.Surface):
-        # Тряска
-        sx, sy = 0, 0
-        if self.shake_timer > 0:
-            sx = random.randint(-self.shake_amount, self.shake_amount)
-            sy = random.randint(-self.shake_amount, self.shake_amount)
+        try:
+            # Тряска
+            sx, sy = 0, 0
+            if self.shake_timer > 0:
+                sx = random.randint(-self.shake_amount, self.shake_amount)
+                sy = random.randint(-self.shake_amount, self.shake_amount)
 
-        # --- Сообщение об ошибке/успехе (крупный баннер) ---
-        if self.banner_text:
-            banner_surf = get_font(48).render(
-                self.banner_text, True, self.banner_color)
-            _blit_centered(screen, banner_surf, WINDOW_HEIGHT // 2 - 80)
+            # --- Сообщение об ошибке/успехе (крупный баннер) ---
+            if self.banner_text:
+                banner_surf = get_font(48).render(
+                    self.banner_text, True, self.banner_color)
+                _blit_centered(screen, banner_surf, WINDOW_HEIGHT // 2 - 80)
 
-        # --- Typewriter-сообщение ---
-        if self.typewriter_active and self.typewriter_index < len(self.typewriter_target):
-            display_text = self.typewriter_target[:self.typewriter_index]
-        else:
-            self.typewriter_active = False
-            display_text = self.typewriter_target
+            # --- Typewriter-сообщение ---
+            if self.typewriter_active and self.typewriter_index < len(self.typewriter_target):
+                display_text = self.typewriter_target[:self.typewriter_index]
+            else:
+                self.typewriter_active = False
+                display_text = self.typewriter_target
 
-        if self.typewriter_active:
-            msg_surf = get_font(20).render(display_text, True, self.message_color)
-            _blit_centered(screen, msg_surf, WINDOW_HEIGHT // 2 - 30)
+            if self.typewriter_active:
+                msg_surf = get_font(20).render(display_text, True, self.message_color)
+                _blit_centered(screen, msg_surf, WINDOW_HEIGHT // 2 - 30)
 
-        # Actions row
-        if hasattr(self, 'row_group'):
-            self.row_group.render(screen)
+            # Actions row
+            if hasattr(self, 'row_group'):
+                self.row_group.render(screen)
+        except Exception:
+            _log.exception("GameplayScreen.render упал с исключением")
+            raise
 
     def get_actions(self) -> ActionRowGroup | None:
         return getattr(self, 'row_group', None)
@@ -398,6 +414,7 @@ class ConfirmScreen:
     """Экран подтверждения действия."""
 
     def __init__(self, question: str):
+        _log.info("Создание экрана ConfirmScreen")
         self.question = question
         self.font = get_font(24)
         self.font_title = get_font(36)
@@ -413,9 +430,13 @@ class ConfirmScreen:
         )
 
     def render(self, screen: pygame.Surface):
-        title = self.font_title.render(self.question, True, ACCENT_AMBER)
-        _blit_centered(screen, title, WINDOW_HEIGHT // 2 - 40)
-        self.row_group.render(screen)
+        try:
+            title = self.font_title.render(self.question, True, ACCENT_AMBER)
+            _blit_centered(screen, title, WINDOW_HEIGHT // 2 - 40)
+            self.row_group.render(screen)
+        except Exception:
+            _log.exception("ConfirmScreen.render упал с исключением")
+            raise
 
     def get_actions(self) -> ActionRowGroup:
         return self.row_group
@@ -435,6 +456,7 @@ class LevelWonScreen:
     """Экран успешного прохождения уровня."""
 
     def __init__(self, level: int):
+        _log.info("Создание экрана LevelWonScreen")
         self.level = level
         self.font_title = get_font(36)
         self.font_body = get_font(24)
@@ -448,16 +470,20 @@ class LevelWonScreen:
         )
 
     def render(self, screen: pygame.Surface):
-        y = 200
+        try:
+            y = 200
 
-        title = self.font_title.render("РОБОТ ОТКЛЮЧЁН", True, PHOSPHOR_GREEN)
-        _blit_centered(screen, title, y)
-        y += 45
+            title = self.font_title.render("РОБОТ ОТКЛЮЧЁН", True, PHOSPHOR_GREEN)
+            _blit_centered(screen, title, y)
+            y += 45
 
-        subtitle = self.font_body.render(f"УРОВЕНЬ {self.level} ПРОЙДЕН", True, PHOSPHOR_DIM)
-        _blit_centered(screen, subtitle, y)
+            subtitle = self.font_body.render(f"УРОВЕНЬ {self.level} ПРОЙДЕН", True, PHOSPHOR_DIM)
+            _blit_centered(screen, subtitle, y)
 
-        self.row_group.render(screen)
+            self.row_group.render(screen)
+        except Exception:
+            _log.exception("LevelWonScreen.render упал с исключением")
+            raise
 
     def get_actions(self) -> ActionRowGroup:
         return self.row_group
@@ -473,6 +499,7 @@ class LevelLostScreen:
     """Экран проигрыша на уровне."""
 
     def __init__(self):
+        _log.info("Создание экрана LevelLostScreen")
         self.font_title = get_font(36)
         self.font_body = get_font(24)
         self.font_cmd = get_font(22)
@@ -488,16 +515,20 @@ class LevelLostScreen:
         )
 
     def render(self, screen: pygame.Surface):
-        y = 200
+        try:
+            y = 200
 
-        title = self.font_title.render("ИНСПЕКТОР ОТСТРАНЁН", True, ACCENT_RED)
-        _blit_centered(screen, title, y)
-        y += 45
+            title = self.font_title.render("ИНСПЕКТОР ОТСТРАНЁН", True, ACCENT_RED)
+            _blit_centered(screen, title, y)
+            y += 45
 
-        subtitle = self.font_body.render("ВЫ ПОТЕРЯЛИ ВСЕ ЖИЗНИ", True, ACCENT_RED)
-        _blit_centered(screen, subtitle, y)
+            subtitle = self.font_body.render("ВЫ ПОТЕРЯЛИ ВСЕ ЖИЗНИ", True, ACCENT_RED)
+            _blit_centered(screen, subtitle, y)
 
-        self.row_group.render(screen)
+            self.row_group.render(screen)
+        except Exception:
+            _log.exception("LevelLostScreen.render упал с исключением")
+            raise
 
     def get_actions(self) -> ActionRowGroup:
         return self.row_group
@@ -517,6 +548,7 @@ class GameFinishedScreen:
     """Финальный экран после 10 уровня."""
 
     def __init__(self):
+        _log.info("Создание экрана GameFinishedScreen")
         self.font_title = get_font(36)
         self.font_body = get_font(24)
         self.font_cmd = get_font(22)
@@ -529,16 +561,20 @@ class GameFinishedScreen:
         )
 
     def render(self, screen: pygame.Surface):
-        y = 220
+        try:
+            y = 220
 
-        title = self.font_title.render("ПРОВЕРКА ЗАВЕРШЕНА", True, PHOSPHOR_GREEN)
-        _blit_centered(screen, title, y)
-        y += 45
+            title = self.font_title.render("ПРОВЕРКА ЗАВЕРШЕНА", True, PHOSPHOR_GREEN)
+            _blit_centered(screen, title, y)
+            y += 45
 
-        subtitle = self.font_body.render("ВЫ ПРОШЛИ ВСЕ УРОВНИ", True, PHOSPHOR_DIM)
-        _blit_centered(screen, subtitle, y)
+            subtitle = self.font_body.render("ВЫ ПРОШЛИ ВСЕ УРОВНИ", True, PHOSPHOR_DIM)
+            _blit_centered(screen, subtitle, y)
 
-        self.row_group.render(screen)
+            self.row_group.render(screen)
+        except Exception:
+            _log.exception("GameFinishedScreen.render упал с исключением")
+            raise
 
     def get_actions(self) -> ActionRowGroup:
         return self.row_group
@@ -552,6 +588,7 @@ class GameFinishedScreen:
 
 def create_screen(mode: str, **kwargs) -> object:
     """Создать экран по режиму."""
+    _log.info("Создание экрана через фабрику: %s", mode)
     factories = {
         ScreenMode.BOOT: lambda: BootScreen(),
         ScreenMode.LEVEL_START: lambda: LevelStartScreen(

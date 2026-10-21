@@ -15,6 +15,7 @@ game.run() блокируется на каждом вызове input_fn() → 
 pygame-поток рисует кадры, game-поток выполняет игровую логику.
 """
 
+import logging
 import random
 import threading
 
@@ -26,6 +27,8 @@ from ui.terminal_input import TerminalInput
 from ui.screens import ScreenMode
 from ui.widgets import ActionRowGroup, ActionRow
 from audio.sound_manager import SoundManager
+
+_log = logging.getLogger("citygame.visual")
 
 
 # ================================================================
@@ -144,9 +147,12 @@ def pygame_session_crt(game):
     рендеринг — в основном потоке. TerminalInput связывает
     оба потока через threading.Event.
     """
+    _log.info("=== Запуск pygame_session_crt ===")
     pygame.mixer.pre_init(44100, -16, 2, 512)
     pygame.init()
+    _log.info("Pygame инициализирован")
     screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
+    _log.info("Создано окно %dx%d", WINDOW_WIDTH, WINDOW_HEIGHT)
     pygame.display.set_caption("ГОРОДА ПРОТИВ РОБОТА — CRT")
     pygame.mouse.set_visible(False)
     clock = pygame.time.Clock()
@@ -156,6 +162,7 @@ def pygame_session_crt(game):
     sound_manager.start_ambience()
 
     renderer = CRTRenderer(screen, sound_manager)
+    _log.info("CRTRenderer создан")
     renderer.set_screen_mode(ScreenMode.START_SCREEN)
 
     terminal_input = TerminalInput(screen, sound_manager)
@@ -179,146 +186,153 @@ def pygame_session_crt(game):
 
     # --- Главный pygame-цикл ---
     while not game_finished.is_set():
-        dt_ms = clock.tick(60)
-        events = pygame.event.get()
+        try:
+            dt_ms = clock.tick(60)
+            _log.debug("Начало кадра, dt_ms=%d", dt_ms)
+            events = pygame.event.get()
 
-        # Обработка ввода (передаём события в TerminalInput)
-        if terminal_input.is_waiting():
-            terminal_input.process_events(events)
+            # Обработка ввода (передаём события в TerminalInput)
+            if terminal_input.is_waiting():
+                terminal_input.process_events(events)
 
-        # Обновляем данные из game.ui
-        if hasattr(game, 'ui') and game.ui:
-            ui = game.ui
+            # Обновляем данные из game.ui
+            if hasattr(game, 'ui') and game.ui:
+                ui = game.ui
 
-            is_start = ui.mode == "start"
-            is_input = ui.mode in ("input", "menu")
-            is_game = ui.level and ui.level > 0 and is_input
+                is_start = ui.mode == "start"
+                is_input = ui.mode in ("input", "menu")
+                is_game = ui.level and ui.level > 0 and is_input
 
-            if is_start:
-                if not isinstance(renderer.current_screen, object) or \
-                   type(renderer.current_screen).__name__ != "StartScreen":
+                if is_start:
+                    if not isinstance(renderer.current_screen, object) or \
+                       type(renderer.current_screen).__name__ != "StartScreen":
+                        renderer.set_screen_mode(ScreenMode.START_SCREEN)
+                elif is_game:
+                    if not isinstance(renderer.current_screen, object) or \
+                       type(renderer.current_screen).__name__ != "GameplayScreen":
+                        renderer.set_screen_mode(ScreenMode.GAMEPLAY)
+
+                renderer.update_data(
+                    level=ui.level or 1,
+                    target_moves=ui.target_moves or 10,
+                    moves_used=ui.moves_used or 0,
+                    player_lives=ui.player_lives or 3,
+                    robot_lives=ui.robot_lives or 3,
+                    required_letter=ui.required_letter or "",
+                    player_city=ui.last_player_city or "",
+                    robot_answer=ui.robot_answer or "",
+                    robot_state=ui.robot_state or "idle",
+                    message=ui.message or "",
+                    message_type=_get_message_type(ui.message or ""),
+                    log_lines=list(ui.log) if ui.log else [],
+                )
+
+                if ui.actions:
+                    rows = []
+                    for i, action_text in enumerate(ui.actions):
+                        selected = (i == 0)
+                        rows.append(ActionRow(action_text, selected=selected))
+                    if rows:
+                        x = WINDOW_WIDTH // 2 - 150
+                        y = WINDOW_HEIGHT - 100
+                        renderer.set_actions(ActionRowGroup(rows, x=x, y=y, line_height=30))
+
+                if ui.flash_timer and ui.flash_timer > 0:
+                    if ui.flash_color == "bad":
+                        sound_manager.play_life_lost()
+                    elif ui.flash_color == "good":
+                        sound_manager.play_robot_hit()
+
+                renderer.player_lives_bar.current = ui.player_lives or 3
+                renderer.player_lives_bar.maximum = ui.max_player_lives or 3
+                renderer.robot_lives_bar.current = ui.robot_lives or 3
+                renderer.robot_lives_bar.maximum = ui.max_robot_lives or 3
+
+                # Уменьшаем таймеры визуальных эффектов
+                if ui.flash_timer > 0:
+                    ui.flash_timer -= 1
+                if ui.shake_timer > 0:
+                    ui.shake_timer -= 1
+                if ui.life_blink_timer > 0:
+                    ui.life_blink_timer -= 1
+                    if ui.life_blink_timer <= 0:
+                        ui.life_blink_active = False
+
+            # Отрисовка
+            screen.fill(BG_COLOR)
+            _log.debug("Очистка экрана")
+
+            if hasattr(game, 'ui') and game.ui:
+                ui = game.ui
+                is_game = ui.mode in ("input", "menu") and ui.level and ui.level > 0
+                is_start = ui.mode == "start"
+
+                if is_start:
+                    if not isinstance(renderer.current_screen, object) or \
+                       type(renderer.current_screen).__name__ != "StartScreen":
+                        renderer.set_screen_mode(ScreenMode.START_SCREEN)
+                    if renderer.current_screen:
+                        renderer.current_screen.render(screen)
+                elif is_game:
+                    if not isinstance(renderer.current_screen, object) or \
+                       type(renderer.current_screen).__name__ != "GameplayScreen":
+                        renderer.set_screen_mode(ScreenMode.GAMEPLAY)
+                    if renderer.current_screen:
+                        _render_gameplay(screen, renderer)
+                elif not renderer.current_screen:
                     renderer.set_screen_mode(ScreenMode.START_SCREEN)
-            elif is_game:
-                if not isinstance(renderer.current_screen, object) or \
-                   type(renderer.current_screen).__name__ != "GameplayScreen":
-                    renderer.set_screen_mode(ScreenMode.GAMEPLAY)
-
-            renderer.update_data(
-                level=ui.level or 1,
-                target_moves=ui.target_moves or 10,
-                moves_used=ui.moves_used or 0,
-                player_lives=ui.player_lives or 3,
-                robot_lives=ui.robot_lives or 3,
-                required_letter=ui.required_letter or "",
-                player_city=ui.last_player_city or "",
-                robot_answer=ui.robot_answer or "",
-                robot_state=ui.robot_state or "idle",
-                message=ui.message or "",
-                message_type=_get_message_type(ui.message or ""),
-                log_lines=list(ui.log) if ui.log else [],
-            )
-
-            if ui.actions:
-                rows = []
-                for i, action_text in enumerate(ui.actions):
-                    selected = (i == 0)
-                    rows.append(ActionRow(action_text, selected=selected))
-                if rows:
-                    x = WINDOW_WIDTH // 2 - 150
-                    y = WINDOW_HEIGHT - 100
-                    renderer.set_actions(ActionRowGroup(rows, x=x, y=y, line_height=30))
-
-            if ui.flash_timer and ui.flash_timer > 0:
-                if ui.flash_color == "bad":
-                    sound_manager.play_life_lost()
-                elif ui.flash_color == "good":
-                    sound_manager.play_robot_hit()
-
-            renderer.player_lives_bar.current = ui.player_lives or 3
-            renderer.player_lives_bar.maximum = ui.max_player_lives or 3
-            renderer.robot_lives_bar.current = ui.robot_lives or 3
-            renderer.robot_lives_bar.maximum = ui.max_robot_lives or 3
-
-            # Уменьшаем таймеры визуальных эффектов
-            if ui.flash_timer > 0:
-                ui.flash_timer -= 1
-            if ui.shake_timer > 0:
-                ui.shake_timer -= 1
-            if ui.life_blink_timer > 0:
-                ui.life_blink_timer -= 1
-                if ui.life_blink_timer <= 0:
-                    ui.life_blink_active = False
-
-        # Отрисовка
-        screen.fill(BG_COLOR)
-
-        if hasattr(game, 'ui') and game.ui:
-            ui = game.ui
-            is_game = ui.mode in ("input", "menu") and ui.level and ui.level > 0
-            is_start = ui.mode == "start"
-
-            if is_start:
-                if not isinstance(renderer.current_screen, object) or \
-                   type(renderer.current_screen).__name__ != "StartScreen":
-                    renderer.set_screen_mode(ScreenMode.START_SCREEN)
-                if renderer.current_screen:
                     renderer.current_screen.render(screen)
-            elif is_game:
-                if not isinstance(renderer.current_screen, object) or \
-                   type(renderer.current_screen).__name__ != "GameplayScreen":
-                    renderer.set_screen_mode(ScreenMode.GAMEPLAY)
-                if renderer.current_screen:
-                    _render_gameplay(screen, renderer)
-            elif not renderer.current_screen:
-                renderer.set_screen_mode(ScreenMode.START_SCREEN)
-                renderer.current_screen.render(screen)
 
-        renderer.crt.apply_bezel(screen)
-        renderer.crt.apply_scanlines(screen)
-        renderer.crt.apply_vignette(screen)
-        renderer.crt.apply_flicker(screen)
+            renderer.crt.apply_bezel(screen)
+            renderer.crt.apply_scanlines(screen)
+            renderer.crt.apply_vignette(screen)
+            renderer.crt.apply_flicker(screen)
 
-        # Визуальные эффекты из game.ui
-        if hasattr(game, 'ui') and game.ui:
-            ui = game.ui
+            # Визуальные эффекты из game.ui
+            if hasattr(game, 'ui') and game.ui:
+                ui = game.ui
 
-            # --- Вспышка экрана ---
-            if ui.flash_timer > 0:
-                colors = {
-                    "good": (0, 255, 0),     # зелёная
-                    "bad":  (255, 60, 60),   # красная
-                }
-                flash_rgb = colors.get(ui.flash_color, (0, 255, 0))
-                flash_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-                alpha = min(80, ui.flash_timer * 8)  # затухание
-                flash_surf.fill((*flash_rgb, alpha))
-                screen.blit(flash_surf, (0, 0))
+                # --- Вспышка экрана ---
+                if ui.flash_timer > 0:
+                    colors = {
+                        "good": (0, 255, 0),     # зелёная
+                        "bad":  (255, 60, 60),   # красная
+                    }
+                    flash_rgb = colors.get(ui.flash_color, (0, 255, 0))
+                    flash_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+                    alpha = min(80, ui.flash_timer * 8)  # затухание
+                    flash_surf.fill((*flash_rgb, alpha))
+                    screen.blit(flash_surf, (0, 0))
 
-            # --- Тряска экрана ---
-            if ui.shake_timer > 0:
-                shake_x = random.randint(-3, 3) * ui.shake_timer
-                shake_y = random.randint(-3, 3) * ui.shake_timer
-                if shake_x != 0 or shake_y != 0:
-                    shake_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-                    shake_surf.blit(screen, (shake_x, shake_y))
-                    screen.blit(shake_surf, (0, 0))
+                # --- Тряска экрана ---
+                if ui.shake_timer > 0:
+                    shake_x = random.randint(-3, 3) * ui.shake_timer
+                    shake_y = random.randint(-3, 3) * ui.shake_timer
+                    if shake_x != 0 or shake_y != 0:
+                        shake_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+                        shake_surf.blit(screen, (shake_x, shake_y))
+                        screen.blit(shake_surf, (0, 0))
 
-            # --- Мигание индикатора жизни ---
-            if ui.life_blink_active and ui.life_blink_timer > 0:
-                # Переключаем видимость каждый второй кадр
-                if ui.life_blink_timer % 2 == 0:
-                    # Мигание — рисуем пустые жизни красным поверх существующих
-                    blink_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-                    blink_surf.fill((255, 0, 0, 40))
-                    screen.blit(blink_surf, (0, 0))
+                # --- Мигание индикатора жизни ---
+                if ui.life_blink_active and ui.life_blink_timer > 0:
+                    # Переключаем видимость каждый второй кадр
+                    if ui.life_blink_timer % 2 == 0:
+                        # Мигание — рисуем пустые жизни красным поверх существующих
+                        blink_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+                        blink_surf.fill((255, 0, 0, 40))
+                        screen.blit(blink_surf, (0, 0))
 
-        pygame.display.flip()
+            _log.debug("renderer.render завершён")
+            pygame.display.flip()
 
-        # Quit — завершаем игру при закрытии окна
-        for event in events:
-            if event.type == pygame.QUIT:
-                game_finished.set()
-                break
+            # Quit — завершаем игру при закрытии окна
+            for event in events:
+                if event.type == pygame.QUIT:
+                    game_finished.set()
+                    break
+        except Exception:
+            _log.exception("Ошибка в игровом цикле")
 
     sound_manager.stop_all()
+    _log.info("=== Остановка pygame_session_crt ===")
     pygame.quit()

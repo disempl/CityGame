@@ -3,6 +3,7 @@
 Компонурует все зоны экрана и применяет CRT-эффекты.
 """
 
+import logging
 import pygame
 from ui.theme import (
     WINDOW_WIDTH, WINDOW_HEIGHT,
@@ -20,11 +21,14 @@ from ui.screens import (
     LevelLostScreen, GameFinishedScreen,
 )
 
+_log = logging.getLogger("citygame.visual")
+
 
 class CRTRenderer:
     """Основной рендерер CRT-терминала."""
 
     def __init__(self, screen: pygame.Surface, sound_manager=None):
+        _log.info("Инициализация CRTRenderer")
         self.screen = screen
         self.sound_manager = sound_manager
 
@@ -94,6 +98,7 @@ class CRTRenderer:
 
     def set_screen_mode(self, mode: str, **kwargs):
         """Установить режим экрана и создать соответствующий экран."""
+        _log.info("Переключение экрана: %s", mode)
         self.screen_mode = mode
 
         if mode == ScreenMode.BOOT:
@@ -158,6 +163,7 @@ class CRTRenderer:
                     message: str, message_type: str,
                     log_lines: list[str]):
         """Обновить данные для отображения."""
+        _log.debug("Обновление данных: level=%d, moves=%d/%d", level, moves_used, target_moves)
         self.level_number = level
         self.target_moves = target_moves
         self.moves_used = moves_used
@@ -196,49 +202,55 @@ class CRTRenderer:
 
     def render(self, elapsed_ms: int = 0):
         """Полная отрисовка экрана."""
-        # 1. Очистка
-        self.screen.fill(BG_COLOR)
+        _log.debug("Отрисовка кадра (mode=%s)", self.screen_mode)
+        try:
+            # 1. Очистка
+            self.screen.fill(BG_COLOR)
 
-        # 2. Обновление fade
-        self.update_fade()
+            # 2. Обновление fade
+            self.update_fade()
 
-        # 3. Отрисовка текущего экрана
-        if self.screen_mode == ScreenMode.BOOT and self.boot_screen:
-            self.boot_screen.update(16)
-            self.boot_screen.render(self.screen)
+            # 3. Отрисовка текущего экрана
+            if self.screen_mode == ScreenMode.BOOT and self.boot_screen:
+                self.boot_screen.update(16)
+                self.boot_screen.render(self.screen)
+                self.crt.apply_bezel(self.screen)
+                self.crt.apply_scanlines(self.screen)
+                self.crt.apply_vignette(self.screen)
+                self.crt.apply_flicker(self.screen)
+                self.crt.apply_sweep(self.screen, elapsed_ms)
+                pygame.display.flip()
+                return self.boot_screen.is_done()
+
+            if self.current_screen is None:
+                self.crt.apply_bezel(self.screen)
+                pygame.display.flip()
+                return False
+
+            # 4. Отрисовка screen-контента (если не boot)
+            if self.screen_mode not in (ScreenMode.BOOT,):
+                self._render_game_content(elapsed_ms)
+
+            # 5. CRT-эффекты
             self.crt.apply_bezel(self.screen)
             self.crt.apply_scanlines(self.screen)
             self.crt.apply_vignette(self.screen)
             self.crt.apply_flicker(self.screen)
             self.crt.apply_sweep(self.screen, elapsed_ms)
-            pygame.display.flip()
-            return self.boot_screen.is_done()
 
-        if self.current_screen is None:
-            self.crt.apply_bezel(self.screen)
+            # 6. Fade overlay
+            if self.fade_active or self.fade_alpha > 0:
+                overlay = pygame.Surface(
+                    (WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+                overlay.fill((0, 0, 0, self.fade_alpha))
+                self.screen.blit(overlay, (0, 0))
+
             pygame.display.flip()
+            _log.debug("Кадры отрисованы за %d мс", elapsed_ms)
             return False
-
-        # 4. Отрисовка screen-контента (если не boot)
-        if self.screen_mode not in (ScreenMode.BOOT,):
-            self._render_game_content(elapsed_ms)
-
-        # 5. CRT-эффекты
-        self.crt.apply_bezel(self.screen)
-        self.crt.apply_scanlines(self.screen)
-        self.crt.apply_vignette(self.screen)
-        self.crt.apply_flicker(self.screen)
-        self.crt.apply_sweep(self.screen, elapsed_ms)
-
-        # 6. Fade overlay
-        if self.fade_active or self.fade_alpha > 0:
-            overlay = pygame.Surface(
-                (WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-            overlay.fill((0, 0, 0, self.fade_alpha))
-            self.screen.blit(overlay, (0, 0))
-
-        pygame.display.flip()
-        return False
+        except Exception:
+            _log.exception("Ошибка при отрисовке кадра")
+            raise
 
     def _render_game_content(self, elapsed_ms: int):
         """Отрисовка контента игровой сцены (без boot-экрана)."""

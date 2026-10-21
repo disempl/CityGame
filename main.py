@@ -38,12 +38,39 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="автоматическая проверка визуала (проходит все экраны без ввода)",
     )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="включить подробное логирование визуала (logs/visual.log)",
+    )
     return parser.parse_args()
 
 
 def main() -> int:
     """Загрузить данные и запустить игру в выбранном режиме. Код завершения."""
     args = parse_args()
+
+    # Настройка логгера визуала (если --verbose)
+    if args.verbose:
+        import os
+        os.makedirs("logs", exist_ok=True)
+        visual_logger = logging.getLogger("citygame.visual")
+        visual_logger.setLevel(logging.INFO)  # INFO для production
+        visual_logger.propagate = False  # не дублировать в root logger (stdout)
+        # RotatingFileHandler — ограничивает размер файла (5 МБ * 3)
+        from logging.handlers import RotatingFileHandler
+        fh = RotatingFileHandler(
+            "logs/visual.log", encoding="utf-8",
+            maxBytes=5 * 1024 * 1024, backupCount=3,
+        )
+        fh.setLevel(logging.INFO)
+        fmt = logging.Formatter(
+            "%(asctime)s | %(name)s | %(levelname)s | %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+        fh.setFormatter(fmt)
+        visual_logger.addHandler(fh)
+        visual_logger.info("Логирование визуала включено (verbose)")
 
     # Режим самопроверки визуала — не требует игровой логики
     if args.self_test:

@@ -4,6 +4,7 @@ CRT-эффекты: сканлайны, виньетка, свечение те�
 """
 
 import random
+import logging
 import pygame
 from ui.theme import (
     WINDOW_WIDTH, WINDOW_HEIGHT,
@@ -11,6 +12,8 @@ from ui.theme import (
     PHOSPHOR_DIM, GLOW_ALPHA,
     PHOSPHOR_GREEN,
 )
+
+_log = logging.getLogger("citygame.visual")
 
 # ─── Параметры CRT ───────────────────────────────────────────────────
 
@@ -29,6 +32,7 @@ class CRTEffects:
     """Управление всеми CRT-эффектами."""
 
     def __init__(self, screen: pygame.Surface):
+        _log.info("Инициализация CRTEffects")
         self.screen = screen
         self.width = WINDOW_WIDTH
         self.height = WINDOW_HEIGHT
@@ -52,6 +56,7 @@ class CRTEffects:
 
     def _build_scanlines(self):
         """Создать поверхность сканлайнов."""
+        _log.debug("Построение сканлайнов")
         surf = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
         surf.fill((0, 0, 0, 0))
         for y in range(0, self.height, SCANLINE_SPACING):
@@ -62,6 +67,7 @@ class CRTEffects:
 
     def _build_vignette(self):
         """Создать поверхность виньетки (затемнение по краям)."""
+        _log.debug("Построение виньетки")
         surf = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
         cx, cy = self.width // 2, self.height // 2
         max_r = int((cx ** 2 + cy ** 2) ** 0.5)
@@ -81,6 +87,7 @@ class CRTEffects:
 
     def _build_bezel(self):
         """Создать поверхность bezel (рамка вокруг экрана)."""
+        _log.debug("Построение bezel-рамки")
         surf = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
 
         # Основная рамка
@@ -97,6 +104,7 @@ class CRTEffects:
 
     def _build_sweep(self):
         """Создать поверхность бегущей полосы."""
+        _log.debug("Построение бегущей полосы")
         surf = pygame.Surface((self.width, 60), pygame.SRCALPHA)
         # Градиент сверху вниз
         for y in range(60):
@@ -117,24 +125,28 @@ class CRTEffects:
 
     def apply_bezel(self, screen: pygame.Surface):
         """Нарисовать рамку bezel поверх экрана."""
+        _log.debug("Применение bezel-рамки")
         if not self.enabled or self._bezel is None:
             return
         screen.blit(self._bezel, (0, 0))
 
     def apply_scanlines(self, screen: pygame.Surface):
         """Наложить сканлайны поверх всего."""
+        _log.debug("Применение сканлайнов")
         if not self.enabled or self._scanlines is None:
             return
         screen.blit(self._scanlines, (0, 0))
 
     def apply_vignette(self, screen: pygame.Surface):
         """Наложить виньетку поверх всего."""
+        _log.debug("Применение виньетки")
         if not self.enabled or self._vignette is None:
             return
         screen.blit(self._vignette, (0, 0))
 
     def apply_flicker(self, screen: pygame.Surface):
         """Случайное мерцание экрана."""
+        _log.debug("Применение мерцания")
         if not self.enabled or random.random() > FLICKER_CHANCE:
             return
         flicker_surf = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
@@ -159,6 +171,7 @@ class CRTEffects:
 
     def apply_sweep(self, screen: pygame.Surface, elapsed_ms: int):
         """Наложить бегущую полосу."""
+        _log.debug("Применение бегущей полосы")
         if not self.enabled or self._sweep is None:
             return
         y = self.get_sweep_position(elapsed_ms)
