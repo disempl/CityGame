@@ -1,7 +1,7 @@
 """Тесты для вспомогательных функций ui_curses.py (без реального curses)."""
 
 import unittest
-from ui_curses import lives_bar, lives_color, wrap_text
+from ui.curses_ui import lives_bar, lives_color, wrap_text
 
 
 class TestLivesBar(unittest.TestCase):

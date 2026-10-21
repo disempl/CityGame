@@ -173,7 +173,7 @@ class TestMainExceptions(unittest.TestCase):
                     mock_game = MagicMock()
                     mock_game_cls.return_value = mock_game
 
-                    with patch("ui_curses.main_curses") as mock_curses:
+                    with patch("ui.curses_ui.main_curses") as mock_curses:
                         from main import main
                         result = main()
                         self.assertEqual(result, 0)

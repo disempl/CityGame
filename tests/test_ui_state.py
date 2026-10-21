@@ -1,7 +1,7 @@
 """Тесты для ui_state.py — состояния экранного интерфейса."""
 
 import unittest
-from ui_state import UiState
+from ui.state import UiState
 
 
 class TestUiStateLog(unittest.TestCase):

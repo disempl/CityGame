@@ -9,7 +9,8 @@
       "Bash(tee *)",
       "Bash(\"python test_crt_quick.py > crt_log3.txt 2>&1\")",
       "Bash(git add *)",
-      "Bash(git commit *)"
+      "Bash(git commit *)",
+      "Bash(move *)"
     ]
   },
   "$version": 3

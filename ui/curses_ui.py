@@ -11,7 +11,7 @@
 import curses
 from typing import TYPE_CHECKING
 
-from ui_state import UiState
+from ui.state import UiState
 
 if TYPE_CHECKING:
     from game import Game

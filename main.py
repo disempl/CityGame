@@ -54,8 +54,8 @@ def main() -> int:
         game = Game(real_cities=real_cities, fake_cities=fake_cities)
 
         if args.curses:
-            # Экранный режим: вся отрисовка идёт через ui_curses
-            from ui_curses import main_curses
+            # Экранный режим: вся отрисовка идёт через ui.curses_ui
+            from ui.curses_ui import main_curses
             try:
                 main_curses(game)
             except KeyboardInterrupt:

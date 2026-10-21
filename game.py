@@ -14,7 +14,7 @@ from typing import Callable, Literal, Optional
 import config
 from city_utils import get_first_letter, get_next_letter, normalize_city_name, get_available_letter
 from robot import Robot, RobotAnswer, calculate_should_lie
-from ui_state import UiState
+from ui.state import UiState
 
 logger = logging.getLogger(__name__)
 
