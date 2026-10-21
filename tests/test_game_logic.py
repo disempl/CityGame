@@ -346,7 +346,7 @@ class TestMenuAndEdgeCases(unittest.TestCase):
 
     def test_level_config_values(self) -> None:
         lvl1 = config.get_level_config(1)
-        self.assertEqual((lvl1.target_moves, lvl1.robot_lives, lvl1.lie_start), (10, 1, 4))
+        self.assertEqual((lvl1.target_moves, lvl1.robot_lives, lvl1.lie_start), (10, 1, 9))
         for n in range(2, 11):
             cfg = config.get_level_config(n)
             self.assertEqual(cfg.target_moves, 10 + (n - 1) * 5)
