@@ -53,17 +53,13 @@ FONT_MODAL_TEXT = 24
 
 # Поиск шрифтов
 _FONT_CANDIDATES = [
-    # Сначала проверяем наличие в папке assets/fonts
-    os.path.join("assets", "fonts", "VT323", "VT323-Regular.ttf"),
-    os.path.join("assets", "fonts", "ShareTechMono", "ShareTechMono-Regular.ttf"),
-    os.path.join("assets", "fonts", "Monofonto", "monofonto.ttf"),
+    # Предзагруженный шрифт проекта (кириллица гарантирована)
+    "data/font.ttf",
     # Системные шрифты с поддержкой кириллицы
-    "VT323",
-    "Share Tech Mono",
-    "Monofonto",
     "Consolas",
     "Courier New",
     "DejaVu Sans Mono",
+    "Segoe UI Mono",
 ]
 
 
