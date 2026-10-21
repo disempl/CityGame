@@ -36130,3 +36130,13 @@ Traceback (most recent call last):
     if event.type == pygame.QUIT:
                      ^^^^^^
 NameError: name 'pygame' is not defined
+2026-10-21 16:00:59 | citygame.visual | INFO | Логирование визуала включено (verbose)
+2026-10-21 16:01:00 | citygame.visual | INFO | === Запуск pygame_session_crt ===
+2026-10-21 16:01:00 | citygame.visual | INFO | Pygame инициализирован
+2026-10-21 16:01:00 | citygame.visual | INFO | Создано окно 1280x720
+2026-10-21 16:01:00 | citygame.visual | INFO | Инициализация CRTRenderer
+2026-10-21 16:01:00 | citygame.visual | INFO | Инициализация CRTEffects
+2026-10-21 16:01:00 | citygame.visual | INFO | CRTRenderer создан
+2026-10-21 16:01:00 | citygame.visual | INFO | Переключение экрана: START_SCREEN
+2026-10-21 16:01:00 | citygame.visual | INFO | Создание экрана StartScreen
+2026-10-21 16:01:14 | citygame.visual | INFO | === Остановка pygame_session_crt ===

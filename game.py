@@ -627,7 +627,7 @@ class Game:
         while True:
             raw = self.ask("Введите «начать» для старта: ")
             if raw.strip().lower() == START_COMMAND:
-                self.ui.mode = "playing_input"
+                self.ui.mode = "input"
                 self.ui.message = "Уровень 1. Назовите любой российский город."
                 # Помощник для игрока
                 self.tell("Игра началась! Первый ход — назовите любой российский город.")

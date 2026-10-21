@@ -13,6 +13,8 @@ pygame_crt.py:
 
 import threading
 
+import pygame
+
 
 class TerminalInput:
     """Адаптер ввода для Pygame-режима.

@@ -36,7 +36,7 @@ _log = logging.getLogger("citygame.visual")
 # ================================================================
 
 
-def _render_gameplay(screen, renderer):
+def _render_gameplay(screen, renderer, terminal_input=None):
     """Отрисовать gameplay-контент на основе данных из renderer."""
     BEZEL = 25
     level = renderer.level_number
@@ -63,6 +63,12 @@ def _render_gameplay(screen, renderer):
 
     div = get_font(16).render("═" * 180, True, PHOSPHOR_DARK)
     screen.blit(div, (BEZEL + 10, 75))
+
+    # --- Строка ввода (текст, набранный игроком) ---
+    if terminal_input is not None and terminal_input.is_waiting():
+        shown = terminal_input._text + ("█" if (pygame.time.get_ticks() // 400) % 2 == 0 else " ")
+        inp_line = f"> {shown}"
+        screen.blit(get_font(22).render(inp_line, True, PHOSPHOR_GREEN), (BEZEL + 5, 110))
 
     pl = f"ИНСПЕКТОР [{'#' * player_lives}{'-' * (3 - player_lives)}]"
     rl = f"РОБОТ     [{'#' * robot_lives}{'-' * (3 - robot_lives)}]"
@@ -199,8 +205,9 @@ def pygame_session_crt(game):
             if hasattr(game, 'ui') and game.ui:
                 ui = game.ui
 
+                # "pause" — тоже gameplay-режим (например, «нажмите Enter» между уровнями)
                 is_start = ui.mode == "start"
-                is_input = ui.mode in ("input", "menu")
+                is_input = ui.mode in ("input", "menu", "pause")
                 is_game = ui.level and ui.level > 0 and is_input
 
                 if is_start:
@@ -230,8 +237,9 @@ def pygame_session_crt(game):
                 if ui.actions:
                     rows = []
                     for i, action_text in enumerate(ui.actions):
-                        selected = (i == 0)
-                        rows.append(ActionRow(action_text, selected=selected))
+                        row = ActionRow(action_text)
+                        row.selected = (i == 0)
+                        rows.append(row)
                     if rows:
                         x = WINDOW_WIDTH // 2 - 150
                         y = WINDOW_HEIGHT - 100
@@ -264,7 +272,7 @@ def pygame_session_crt(game):
 
             if hasattr(game, 'ui') and game.ui:
                 ui = game.ui
-                is_game = ui.mode in ("input", "menu") and ui.level and ui.level > 0
+                is_game = ui.mode in ("input", "menu", "pause") and ui.level and ui.level > 0
                 is_start = ui.mode == "start"
 
                 if is_start:
@@ -279,9 +287,17 @@ def pygame_session_crt(game):
                         renderer.set_screen_mode(ScreenMode.GAMEPLAY)
                     if renderer.current_screen:
                         _render_gameplay(screen, renderer)
-                elif not renderer.current_screen:
-                    renderer.set_screen_mode(ScreenMode.START_SCREEN)
-                    renderer.current_screen.render(screen)
+                else:
+                    # Резервная ветка: никогда не оставляем экран пустым (чёрный экран)
+                    if not isinstance(renderer.current_screen, object) or \
+                       type(renderer.current_screen).__name__ not in ("StartScreen", "GameplayScreen"):
+                        renderer.set_screen_mode(ScreenMode.START_SCREEN)
+                    if renderer.current_screen:
+                        name = type(renderer.current_screen).__name__
+                        if name == "GameplayScreen":
+                            _render_gameplay(screen, renderer)
+                        else:
+                            renderer.current_screen.render(screen)
 
             renderer.crt.apply_bezel(screen)
             renderer.crt.apply_scanlines(screen)
