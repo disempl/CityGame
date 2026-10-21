@@ -3,6 +3,7 @@
 Запуск обычного (потокового) режима:   python main.py
 Запуск экранного curses-режима:         python main.py --curses  (или -c)
 Запуск Pygame-режима:                   python main.py --pygame  (или -p)
+Самопроверка визуала:                   python main.py --self-test
 """
 
 import argparse
@@ -32,12 +33,23 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="запустить игру с pygame-интерфейсом",
     )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="автоматическая проверка визуала (проходит все экраны без ввода)",
+    )
     return parser.parse_args()
 
 
 def main() -> int:
     """Загрузить данные и запустить игру в выбранном режиме. Код завершения."""
     args = parse_args()
+
+    # Режим самопроверки визуала — не требует игровой логики
+    if args.self_test:
+        from tests.test_visual_selftest import run_visual_selftest
+        result = run_visual_selftest()
+        return 0 if result else 1
 
     from city_utils import load_game_data
     from game import ExitGame, Game, RestartGame, AutoTest, StartGame

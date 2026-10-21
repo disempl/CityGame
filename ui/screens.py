@@ -3,6 +3,8 @@
 Каждый экран отвечает за отображение одного режима игры.
 """
 
+import logging
+
 import random
 import pygame
 from ui.theme import (
@@ -14,6 +16,9 @@ from ui.theme import (
 )
 from ui.widgets import ActionRowGroup, ActionRow, LivesBar, RobotFace, draw_thin_divider
 from ui.crt_effects import CRTEffects
+
+# Логгер визуального слоя
+_log = logging.getLogger("citygame.visual")
 
 
 # ─── Режимы экрана ───────────────────────────────────────────────────
@@ -58,6 +63,7 @@ class BootScreen:
     ]
 
     def __init__(self):
+        _log.info("Создание экрана BootScreen")
         self.lines = list(self.BOOT_LINES)
         self.current_line = 0
         self.char_index = 0
@@ -84,23 +90,27 @@ class BootScreen:
                 self.current_line += 1
 
     def render(self, screen: pygame.Surface):
-        y = WINDOW_HEIGHT // 2 - 40
-        for i in range(min(self.current_line, len(self.lines))):
-            if i < self.current_line - 1:
-                text = self.lines[i]
-            else:
-                # Текущая строка — печатается по символам
-                text = self.lines[i][:self.char_index]
+        try:
+            y = WINDOW_HEIGHT // 2 - 40
+            for i in range(min(self.current_line, len(self.lines))):
+                if i < self.current_line - 1:
+                    text = self.lines[i]
+                else:
+                    # Текущая строка — печатается по символам
+                    text = self.lines[i][:self.char_index]
 
-            # Досчитываем символы за кадр
-            if i == self.current_line - 1 and self.char_index < len(self.lines[i]):
-                self.char_index += max(1, len(self.lines[i]) // 10)
-                if self.char_index > len(self.lines[i]):
-                    self.char_index = len(self.lines[i])
-                text = self.lines[i][:self.char_index]
+                # Досчитываем символы за кадр
+                if i == self.current_line - 1 and self.char_index < len(self.lines[i]):
+                    self.char_index += max(1, len(self.lines[i]) // 10)
+                    if self.char_index > len(self.lines[i]):
+                        self.char_index = len(self.lines[i])
+                    text = self.lines[i][:self.char_index]
 
-            surf = self.font.render(text, True, PHOSPHOR_GREEN)
-            screen.blit(surf, (WINDOW_WIDTH // 2 - surf.get_width() // 2, y + i * 30))
+                surf = self.font.render(text, True, PHOSPHOR_GREEN)
+                screen.blit(surf, (WINDOW_WIDTH // 2 - surf.get_width() // 2, y + i * 30))
+        except Exception:
+            _log.exception("BootScreen.render упал с исключением")
+            raise
 
     def is_done(self) -> bool:
         return self.finished
