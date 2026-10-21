@@ -188,7 +188,7 @@ class TestMainExceptions(unittest.TestCase):
                     mock_game = MagicMock()
                     mock_game_cls.return_value = mock_game
 
-                    with patch("ui_pygame.pygame_session") as mock_pygame:
+                    with patch("ui.pygame_crt.pygame_session_crt") as mock_pygame:
                         from main import main
                         result = main()
                         self.assertEqual(result, 0)
