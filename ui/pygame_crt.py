@@ -1,6 +1,21 @@
 """
 Pygame-сессия CRT-терминала.
+
+Архитектура:
+- Главный поток: pygame-цикл (события, рендеринг).
+- Фоновый поток: game.run() — игровая логика, блокируется на вводе.
+- TerminalInput: адаптер ввода, работает через threading.Event.
+
+game.run() блокируется на каждом вызове input_fn() → TerminalInput.__call__()
+ожидает threading.Event. pygame-цикл обрабатывает события и передаёт их
+через terminal_input.process_events(), который устанавливает Event при
+нажатии Enter. После этого game.run() продолжается.
+
+Таким образом, рендеринг и игровая логика не мешают друг другу:
+pygame-поток рисует кадры, game-поток выполняет игровую логику.
 """
+
+import threading
 
 import pygame
 
@@ -10,6 +25,11 @@ from ui.terminal_input import TerminalInput
 from ui.screens import ScreenMode
 from ui.widgets import ActionRowGroup, ActionRow
 from audio.sound_manager import SoundManager
+
+
+# ================================================================
+#  Вспомогательные функции
+# ================================================================
 
 
 def _render_gameplay(screen, renderer):
@@ -97,6 +117,7 @@ def _render_gameplay(screen, renderer):
 
 
 def _get_message_type(message: str) -> str:
+    """Определить семантический тип сообщения для выбора цвета."""
     low = message.lower()
     if any(w in low for w in ("соврал", "ложь", "не существует", "нет в базе",
                                "уже использовал", "ошиблись", "потерял")):
@@ -110,8 +131,18 @@ def _get_message_type(message: str) -> str:
     return "info"
 
 
+# ================================================================
+#  Игровая сессия
+# ================================================================
+
+
 def pygame_session_crt(game):
-    """Запустить игру в режиме CRT-терминала."""
+    """Запустить игру в режиме CRT-терминала.
+
+    Игровая логика выполняется в фоновом потоке (game.run),
+    рендеринг — в основном потоке. TerminalInput связывает
+    оба потока через threading.Event.
+    """
     pygame.mixer.pre_init(44100, -16, 2, 512)
     pygame.init()
     screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
@@ -124,89 +155,43 @@ def pygame_session_crt(game):
     sound_manager.start_ambience()
 
     renderer = CRTRenderer(screen, sound_manager)
-
-    # Инициализируем начальный экран ДО запуска game.run()
     renderer.set_screen_mode(ScreenMode.START_SCREEN)
 
     terminal_input = TerminalInput(screen, sound_manager)
     game.input_fn = terminal_input
     game.print_fn = lambda *args, **kwargs: None
 
-    import threading
+    # Сигнал завершения игры (нажатие «выход» или закрытие окна)
     game_finished = threading.Event()
 
     def _run_game():
-        import sys
-        sys.stdout.reconfigure(encoding='utf-8')
         try:
-            print("[pygame_crt] starting game.run()...", flush=True)
             game.run()
-            print("[pygame_crt] game.run() finished", flush=True)
-        except Exception as e:
-            print(f"[pygame_crt] ERROR: {e}", flush=True)
+        except Exception:
             import traceback
             traceback.print_exc()
         finally:
-            print("[pygame_crt] setting game_finished", flush=True)
             game_finished.set()
 
     game_thread = threading.Thread(target=_run_game, daemon=True)
     game_thread.start()
 
-    # Рендерим стартовый экран пока game.run() выполняется
+    # --- Главный pygame-цикл ---
     while not game_finished.is_set():
         dt_ms = clock.tick(60)
         events = pygame.event.get()
 
-        # Обработка событий ввода
+        # Обработка ввода (передаём события в TerminalInput)
         if terminal_input.is_waiting():
-            for event in events:
-                if event.type == pygame.QUIT:
-                    terminal_input._waiting = False
-                    terminal_input._event.set()
-                    break
-
-                if event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_RETURN:
-                        if terminal_input.sound_manager:
-                            terminal_input.sound_manager.play_confirm()
-                        # На стартовом экране передаём "начать"
-                        if isinstance(renderer.current_screen, object) and \
-                           type(renderer.current_screen).__name__ == "StartScreen":
-                            terminal_input._result = "начать"
-                        else:
-                            terminal_input._result = terminal_input._text.strip()
-                        terminal_input._waiting = False
-                        terminal_input._event.set()
-                        break
-                    elif event.key == pygame.K_BACKSPACE:
-                        if terminal_input._text:
-                            terminal_input._text = terminal_input._text[:-1]
-                            if terminal_input.sound_manager:
-                                terminal_input.sound_manager.play_key_delete()
-                    elif event.key == pygame.K_ESCAPE:
-                        terminal_input._result = ""
-                        terminal_input._waiting = False
-                        terminal_input._event.set()
-                        break
-                    elif event.unicode and len(event.unicode) == 1:
-                        terminal_input._text += event.unicode
-                        if terminal_input.sound_manager:
-                            terminal_input.sound_manager.play_key_press()
+            terminal_input.process_events(events)
 
         # Обновляем данные из game.ui
         if hasattr(game, 'ui') and game.ui:
             ui = game.ui
 
-            # Определяем режим экрана
             is_start = ui.mode == "start"
             is_input = ui.mode in ("input", "menu")
             is_game = ui.level and ui.level > 0 and is_input
-
-            # Лог для отладки
-            # if hasattr(pygame_session_crt, '_last_mode') and pygame_session_crt._last_mode != ui.mode:
-            #     print(f"[pygame_crt] ui.mode changed: {pygame_session_crt._last_mode} -> {ui.mode}", flush=True)
-            # pygame_session_crt._last_mode = ui.mode
 
             if is_start:
                 if not isinstance(renderer.current_screen, object) or \
@@ -284,7 +269,7 @@ def pygame_session_crt(game):
 
         pygame.display.flip()
 
-        # Quit
+        # Quit — завершаем игру при закрытии окна
         for event in events:
             if event.type == pygame.QUIT:
                 game_finished.set()
