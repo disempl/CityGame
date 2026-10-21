@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "agents": {
+    "bundled:product-designer": {
+      "fileName": "product-designer.md",
+      "marketplaceVersion": "0.1.0"
+    }
+  }
+}
