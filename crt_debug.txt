@@ -1,7 +1,0 @@
-=== CRT Test ===
-[1/4] Cities loaded
-[2/4] Game created (level=1)
-pygame 2.6.1 (SDL 2.28.4, Python 3.11.9)
-Hello from the pygame community. https://www.pygame.org/contribute.html
-[3/4] Starting pygame...
-[pygame_crt] starting game.run()...
