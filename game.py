@@ -393,6 +393,8 @@ class Game:
         self.player_lives -= 1
         stats.lies_missed += 1
         answer.resolved = True  # после сообщения о пропуске обвинить нельзя
+        self.ui.trigger_flash(self.ui.BAD_FLASH, FLASH_FRAMES)
+        self.ui.trigger_life_blink(BLINK_FRAMES)
         self.tell(
             "Вы решили продолжить игру.\n"
             f"Робот соврал: {answer.display} не существует.\n"

@@ -15,11 +15,12 @@ game.run() блокируется на каждом вызове input_fn() → 
 pygame-поток рисует кадры, game-поток выполняет игровую логику.
 """
 
+import random
 import threading
 
 import pygame
 
-from ui.theme import WINDOW_WIDTH, WINDOW_HEIGHT, BG_COLOR, PHOSPHOR_GREEN, PHOSPHOR_DIM, PHOSPHOR_DARK, ACCENT_AMBER, get_font
+from ui.theme import WINDOW_WIDTH, WINDOW_HEIGHT, BG_COLOR, PHOSPHOR_GREEN, PHOSPHOR_DIM, PHOSPHOR_DARK, ACCENT_AMBER, ACCENT_RED, get_font
 from ui.renderer import CRTRenderer
 from ui.terminal_input import TerminalInput
 from ui.screens import ScreenMode
@@ -238,6 +239,16 @@ def pygame_session_crt(game):
             renderer.robot_lives_bar.current = ui.robot_lives or 3
             renderer.robot_lives_bar.maximum = ui.max_robot_lives or 3
 
+            # Уменьшаем таймеры визуальных эффектов
+            if ui.flash_timer > 0:
+                ui.flash_timer -= 1
+            if ui.shake_timer > 0:
+                ui.shake_timer -= 1
+            if ui.life_blink_timer > 0:
+                ui.life_blink_timer -= 1
+                if ui.life_blink_timer <= 0:
+                    ui.life_blink_active = False
+
         # Отрисовка
         screen.fill(BG_COLOR)
 
@@ -266,6 +277,40 @@ def pygame_session_crt(game):
         renderer.crt.apply_scanlines(screen)
         renderer.crt.apply_vignette(screen)
         renderer.crt.apply_flicker(screen)
+
+        # Визуальные эффекты из game.ui
+        if hasattr(game, 'ui') and game.ui:
+            ui = game.ui
+
+            # --- Вспышка экрана ---
+            if ui.flash_timer > 0:
+                colors = {
+                    "good": (0, 255, 0),     # зелёная
+                    "bad":  (255, 60, 60),   # красная
+                }
+                flash_rgb = colors.get(ui.flash_color, (0, 255, 0))
+                flash_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+                alpha = min(80, ui.flash_timer * 8)  # затухание
+                flash_surf.fill((*flash_rgb, alpha))
+                screen.blit(flash_surf, (0, 0))
+
+            # --- Тряска экрана ---
+            if ui.shake_timer > 0:
+                shake_x = random.randint(-3, 3) * ui.shake_timer
+                shake_y = random.randint(-3, 3) * ui.shake_timer
+                if shake_x != 0 or shake_y != 0:
+                    shake_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+                    shake_surf.blit(screen, (shake_x, shake_y))
+                    screen.blit(shake_surf, (0, 0))
+
+            # --- Мигание индикатора жизни ---
+            if ui.life_blink_active and ui.life_blink_timer > 0:
+                # Переключаем видимость каждый второй кадр
+                if ui.life_blink_timer % 2 == 0:
+                    # Мигание — рисуем пустые жизни красным поверх существующих
+                    blink_surf = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+                    blink_surf.fill((255, 0, 0, 40))
+                    screen.blit(blink_surf, (0, 0))
 
         pygame.display.flip()
 
