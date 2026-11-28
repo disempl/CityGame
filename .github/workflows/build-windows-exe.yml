@@ -1,0 +1,58 @@
+name: Build Windows exe
+
+"on":
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-build.txt
+
+      - name: Run tests
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          python -m pytest tests/ -q -p no:cacheprovider
+          python tools/render_proof.py
+
+      - name: Build Windows one-dir exe
+        shell: pwsh
+        run: .\build.ps1 -SkipSmoke
+
+      - name: Verify executable exists
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'dist\CityGame\CityGame.exe'
+          if (-not (Test-Path -LiteralPath $exe)) {
+            throw "Expected executable not found: $exe"
+          }
+          $item = Get-Item -LiteralPath $exe
+          Write-Host "EXE_EXISTS PATH=$($item.FullName) SIZE=$($item.Length)"
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CityGame-windows-x64
+          path: dist/CityGame
+          if-no-files-found: error
+          retention-days: 14

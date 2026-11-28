@@ -1,0 +1,62 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.ci_venv/
+
+# Тесты и кэш
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Логи и артефакты CI/дампов (golden-дампы в tests/ НЕ трогать!)
+logs/
+*.log
+pytest-report.txt
+render-proof-report.txt
+
+# Локальные данные игрока
+settings.json
+savegame.json
+saves/
+
+# Временные / IDE / OS
+*.bak
+*.tmp
+.idea/
+.vscode/
+.gigacode/
+.DS_Store
+Thumbs.db
+
+# Temporary debug outputs
+findstr_out.txt
+pytest_*.txt
+regen_out.txt
+render_proof_out.txt
+run_findstr.py
+
+# PyInstaller build artifacts
+build/
+dist/
+
+# Stale root artifacts from AI sessions / debug outputs
+/HEADLESS_REPORT.md
+/UI_REPORT.md
+/STEP*.md
+/*_REPORT.md
+/_dump_check*.txt
+/debug_boot.txt
+/debug_font.png
+/dump2.txt
+/dump4.txt
+/neutral_golden.txt
+/neutral_live.txt
+/dump_idle.py
+/fix_faces.py
+/test_dump.py
+
+# Local helper scripts (not part of the project)
+comfy-shell.bat
