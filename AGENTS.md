@@ -57,6 +57,9 @@
 - Тесты: `$env:SDL_VIDEODRIVER='dummy'; $env:SDL_AUDIODRIVER='dummy'; python -m pytest tests/ -v`
 - Рендер-пруф: те же SDL-переменные + `python tools/render_proof.py`
   (197 headless-проверок рендера; отчёт `render-proof-report.txt`)
+- Headless-инструменты (SDL не нужны): `python tools/cli_game.py` —
+  интерактивная текстовая игра; `python tools/autoplay.py` — авто-игрок
+  ядра (4 стратегии; nonzero-код при найденных багах)
 - Линтер / форматтер / типы: не настроены в проекте (осознанное решение;
   если появятся — обновить пункт)
 - Живой запуск: `python -m app` — проверяет человек вручную: boot-sequence,
