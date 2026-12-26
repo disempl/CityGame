@@ -23,7 +23,7 @@ from .sound_events import get_sound_for_event
 from .settings import SettingsManager
 from .save_manager import SaveManager
 from .version import VERSION
-from .log_debug import log_debug
+from .log_debug import log_debug, log_critical
 
 from core.database import CityDatabase
 from core.game import Game
@@ -64,8 +64,11 @@ def main() -> None:
         # exe с пустой/отсутствующей data/ завершается сразу.
         if not database.real_cities:
             # ADR-0003: windowed-сборка не имеет консоли — сообщение
-            # уходит в logs/citygame.log; smoke build.ps1 ловит выход.
-            log_debug(
+            # уходит в logs/citygame.log + дубль в %TEMP% (неписемый
+            # каталог рядом с exe не должен давать тихий выход без
+            # диагностики, review-0002 finding 3); smoke build.ps1
+            # ловит этот выход.
+            log_critical(
                 "КРИТИЧЕСКАЯ ОШИБКА: база реальных городов пуста "
                 f"(ожидался файл: {database.cities_path}). "
                 "Проверьте каталог data/ или сборку (data включается в exe)."
@@ -218,8 +221,8 @@ def main() -> None:
         pygame.quit()
     except Exception as exc:
         import traceback
-        log_debug(f"КРИТИЧЕСКАЯ ОШИБКА: {exc}")
-        log_debug(traceback.format_exc())
+        log_critical(f"КРИТИЧЕСКАЯ ОШИБКА: {exc}")
+        log_critical(traceback.format_exc())
         if sound_manager is not None:
             sound_manager.stop_all()
         pygame.quit()

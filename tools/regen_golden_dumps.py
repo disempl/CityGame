@@ -24,11 +24,15 @@ def main():
         golden_path = GOLDEN_DIR / f"{label}.golden.txt"
         
         if golden_path.exists():
-            old = golden_path.read_text(encoding="utf-8").split("\n")
+            # splitlines() — та же семантика чтения, что в тестах
+            # (review-0002 finding 7: trailing newline больше не шумит)
+            old = golden_path.read_text(encoding="utf-8").splitlines()
             if old != actual:
                 changed.append(label)
         
-        golden_path.write_text("\n".join(actual), encoding="utf-8")
+        # Trailing newline — как в остальных файлах репозитория;
+        # splitlines() читает его обратно без лишней пустой строки
+        golden_path.write_text("\n".join(actual) + "\n", encoding="utf-8")
         print(f"  {label}: {len(actual)} lines")
     
     print(f"\nChanged: {changed}")

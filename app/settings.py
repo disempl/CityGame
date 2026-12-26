@@ -56,10 +56,15 @@ class SettingsManager:
             try:
                 with open(self.settings_file, "r", encoding="utf-8") as f:
                     loaded = json.load(f)
+                # Битые настройки (не словарь, например [1,2]) — дефолты,
+                # без AttributeError (review-0002 finding 1; симметрично
+                # F-19 в save_manager)
+                if not isinstance(loaded, dict):
+                    return dict(DEFAULT_SETTINGS)
                 # Оставляем только ключи из DEFAULT_SETTINGS
                 filtered = {k: v for k, v in loaded.items() if k in DEFAULT_SETTINGS}
                 return {**DEFAULT_SETTINGS, **filtered}
-            except (json.JSONDecodeError, IOError):
+            except (json.JSONDecodeError, IOError, UnicodeDecodeError):
                 pass
         return dict(DEFAULT_SETTINGS)
     

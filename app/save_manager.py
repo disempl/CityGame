@@ -52,7 +52,9 @@ class SaveManager:
             if data.get("version") != SAVEGAME_VERSION:
                 return None
             return data
-        except (json.JSONDecodeError, IOError, KeyError, UnicodeDecodeError):
+        except (json.JSONDecodeError, IOError, UnicodeDecodeError):
+            # KeyError здесь недостижим (весь доступ через .get) —
+            # убран как мёртвый переизбыток (review-0002 finding 8)
             return None
     
     def save(self, controller):
@@ -364,11 +366,15 @@ class SaveManager:
             controller.stats["hints_used"] = stats.get("hints_used", 0)
             controller.stats["levels_cleared"] = stats.get("levels_cleared", 0)
         
-        if hasattr(controller, '_log_rows') and data.get("log"):
-            controller._log_rows = data["log"]
-        
-        if hasattr(controller, '_log_counter') and data.get("log"):
-            controller._log_counter = len(data["log"])
+        # log — только список; мусор («log": "мусор») не попадает в
+        # _log_rows и не падает при рендере журнала (review-0002
+        # finding 4)
+        log_rows = data.get("log")
+        if isinstance(log_rows, list):
+            if hasattr(controller, '_log_rows'):
+                controller._log_rows = log_rows
+            if hasattr(controller, '_log_counter'):
+                controller._log_counter = len(log_rows)
         
         return True
 

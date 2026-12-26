@@ -34,8 +34,20 @@ def atomic_write_json(path: str, data) -> None:
 
     os.replace атомарен в пределах одного тома: читатель видит либо
     старый файл, либо новый целиком — обрезка исключена (F-09).
+    flush+fsync перед replace — данные на диске до переименования
+    (review-0002 finding 2). При ошибке сериализации temp-файл
+    удаляется, мусорный .tmp не остаётся.
     """
     tmp_path = f"{path}.tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
     os.replace(tmp_path, path)

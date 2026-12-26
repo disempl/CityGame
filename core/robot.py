@@ -350,14 +350,29 @@ class Robot:
         # Fallback если генерация не удалась. Проверяем уникальность
         # по used_names (баг F-14): раньше fallback мог повторить
         # уже-used название или выдать дубликат.
+        # review-0002 finding 6: финальный кандидат тоже проверяется —
+        # если все попытки collиднут, детерминированный перебор
+        # счётчика до свободного имени.
         fallback_norm = f"{letter}инск999"
+        chosen = None
         for _ in range(FALLBACK_MAX_ATTEMPTS):
             counter = self.rng.randint(100, 999)
             candidate = f"{letter}инск{counter}"
             candidate = candidate.replace('ё', 'е')
             if candidate not in used_names:
-                fallback_norm = candidate
+                chosen = candidate
                 break
+        if chosen is None:
+            # Все FALLBACK_MAX_ATTEMPTS попыток collиднуты: перебираем
+            # диапазон детерминированно (900 вариантов; used_names
+            # конечен — гарантированный терминал)
+            for counter in range(100, 1000):
+                candidate = f"{letter}инск{counter}".replace('ё', 'е')
+                if candidate not in used_names:
+                    chosen = candidate
+                    break
+        if chosen is not None:
+            fallback_norm = chosen
 
         return RobotAnswer(
             display_name=fallback_norm.capitalize(),

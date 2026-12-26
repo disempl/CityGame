@@ -41,6 +41,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import pygame
 
@@ -68,7 +69,11 @@ from app.controller import (
     TYPEWRITER_BASE_SPEED,
     BOOT_TYPEWRITER_BASE_SPEED,
 )
-from app.settings import SettingsManager, SETTINGS_ITEMS
+from app.settings import (
+    SettingsManager,
+    SETTINGS_ITEMS,
+    DEFAULT_SETTINGS,
+)
 from app.paths import get_app_dir, atomic_write_json
 from app.save_manager import SaveManager, SAVEGAME_VERSION
 
@@ -883,6 +888,119 @@ class TestF22LogDebug(unittest.TestCase):
                     if stripped.startswith("print("):
                         offenders.append(f"{name}:{lineno}")
         self.assertEqual(offenders, [], f"print в app/: {offenders}")
+
+
+class TestReview0002Fixes(unittest.TestCase):
+    """Миноры независимого ревью эпика (reports/review-0002-epic.md)."""
+
+    def _write_text(self, content: str) -> str:
+        fd, path = tempfile.mkstemp(prefix="citygame_test_", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        self.addCleanup(os.unlink, path)
+        return path
+
+    # --- finding 1: битый settings.json ронял старт ---
+    def test_settings_list_json_falls_back_to_defaults(self):
+        path = self._write_text("[1, 2]")
+        settings = SettingsManager(settings_file=path)
+        self.assertEqual(settings.settings, DEFAULT_SETTINGS)
+
+    def test_settings_binary_garbage_falls_back_to_defaults(self):
+        fd, path = tempfile.mkstemp(prefix="citygame_test_", suffix=".json")
+        with os.fdopen(fd, "wb") as f:
+            f.write(b"\xff\xfe\x00\x01binary garbage")
+        self.addCleanup(os.unlink, path)
+        settings = SettingsManager(settings_file=path)
+        self.assertEqual(settings.settings, DEFAULT_SETTINGS)
+
+    # --- finding 2: .tmp-мусор при ошибке сериализации ---
+    def test_atomic_write_removes_tmp_on_serialization_error(self):
+        fd, path = tempfile.mkstemp(prefix="citygame_test_", suffix=".json")
+        os.close(fd)
+        os.unlink(path)
+        self.addCleanup(
+            lambda: os.path.exists(path) and os.unlink(path)
+        )
+        with self.assertRaises(TypeError):
+            atomic_write_json(path, {"bad": object()})
+        # Временный файл удалён, целевой не создан (обрезки нет)
+        self.assertFalse(os.path.exists(f"{path}.tmp"))
+        self.assertFalse(os.path.exists(path))
+
+    # --- finding 3: критическая ошибка терялась при неписемом каталоге ---
+    def test_log_critical_writes_temp_duplicate_when_app_dir_unwritable(self):
+        import app.log_debug as log_debug_module
+
+        tmp_dir = tempfile.mkdtemp(prefix="citygame_test_")
+        self.addCleanup(shutil.rmtree, tmp_dir, True)
+        # Каталог данных «не записываем»: путь к СУЩЕСТВУЮЩЕМУ файлу —
+        # makedirs/open внутри log_debug выбросит OSError и будет
+        # проглочен; дубль в %TEMP% обязан остаться
+        fd, bad_app_dir = tempfile.mkstemp(prefix="citygame_test_")
+        os.close(fd)
+        self.addCleanup(os.unlink, bad_app_dir)
+        saved = log_debug_module.get_app_dir
+        log_debug_module.get_app_dir = lambda: bad_app_dir
+        try:
+            with mock.patch.object(
+                log_debug_module.tempfile,
+                "gettempdir",
+                return_value=tmp_dir,
+            ):
+                log_debug_module.log_critical("критический тест")
+            crit_path = os.path.join(
+                tmp_dir, log_debug_module.CRITICAL_LOG_FILENAME
+            )
+            self.assertTrue(os.path.exists(crit_path))
+            with open(crit_path, "r", encoding="utf-8") as f:
+                self.assertIn("критический тест", f.read())
+        finally:
+            log_debug_module.get_app_dir = saved
+
+    # --- finding 4: слот с мусорным log ронял рендер журнала ---
+    def test_load_slot_garbage_log_does_not_overwrite_log_rows(self):
+        data = {
+            "version": SAVEGAME_VERSION,
+            "level": 2,
+            "turn": 3,
+            "log": "мусор",
+        }
+        path = self._write_text(json.dumps(data, ensure_ascii=False))
+        sm = SaveManager(save_file=path)
+        ctrl, _game = _make_ctrl(level=1)
+        ctrl._log_rows = ["сентинел"]
+        self.assertTrue(sm.load_slot(path, ctrl))
+        # Мусорный log не присвоен — старое состояние сохранено
+        self.assertEqual(ctrl._log_rows, ["сентинел"])
+
+    # --- finding 6: fallback-фейк коллидировал с used_names ---
+    def test_fallback_fake_avoids_used_names_after_full_collision(self):
+        class _StubDb:
+            # Все генерируемые названия «реальные» — генерационный
+            # цикл исчерпается и дойдёт до fallback
+            def is_real_city(self, name):
+                return True
+
+            def is_fake_city(self, name):
+                return False
+
+        class _StubRng:
+            def randint(self, a, b):
+                # Длина генерируемого названия (5..10) — фиксированная;
+                # счётчик fallback «инскNNN» (100..999) — всегда 999,
+                # т.е. все FALLBACK_MAX_ATTEMPTS попыток collиднуты
+                return 6 if b <= 10 else 999
+
+            def choice(self, seq):
+                return seq[0]
+
+        robot = Robot(_StubDb(), _StubRng())
+        used = {"аинск999"}
+        ans = robot._generate_fake_city("а", used, fresh_by_letter={})
+        # После исчерпания случайных попыток — детерминированный
+        # перебор: первое свободное имя диапазона
+        self.assertEqual(ans.normalized_name, "аинск100")
 
 
 def _tmp_settings_path() -> str:
