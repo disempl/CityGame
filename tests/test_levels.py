@@ -57,7 +57,7 @@ class TestCalculateLieChance(unittest.TestCase):
 
     def test_level_1_before_lie_start(self):
         cfg = LevelConfig(1)
-        # lie_start = 1, response_number < 1不可能, но проверим
+        # lie_start = 1, response_number < 1 невозможен, но проверим
         self.assertEqual(cfg.calculate_lie_chance(0, 1), 0.0)
 
     def test_level_1_after_target_moves(self):

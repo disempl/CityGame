@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 GOLDEN_DIR = ROOT / "tests" / "golden_dumps"
 
-# Запрещённые паттерны (могут出现在某些阶段但不应在 footer 区域)
+# Запрещённые паттерны (могут встречаться на некоторых этапах, но не в зоне footer)
 FORBIDDEN_PATTERNS_FOOTER = [
     "!!",
     "НЕ НАЙДЕН",
