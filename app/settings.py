@@ -13,6 +13,23 @@ DEFAULT_SETTINGS = {
 # Для обратной совместимости
 SETTINGS_FILE = "settings.json"
 
+# Единый источник списка настроек (баг F-16): renderer рисует из него,
+# контроллер по нему ходит (UP/DOWN) и циклически меняет значения
+# (LEFT/RIGHT). Формат: (метка, ключ, циклические варианты).
+VOLUME_STEPS = [round(i / 10, 1) for i in range(11)]
+
+SETTINGS_ITEMS = [
+    ("ВИЗУАЛЬНЫЕ ЭФФЕКТЫ (CRT)", "crt_enabled", [True, False]),
+    ("ПОЛНЫЙ ЭКРАН", "fullscreen", [True, False]),
+    ("СКОРОСТЬ ТЕКСТА", "typewriter_speed", [0.5, 1.0, 2.0]),
+    ("ГРОМКОСТЬ ЗВУКОВ", "master_volume", VOLUME_STEPS),
+    ("ГРОМКОСТЬ МУЗЫКИ", "music_volume", VOLUME_STEPS),
+    ("ГРОМКОСТЬ SFX", "sfx_volume", VOLUME_STEPS),
+]
+
+# Пункт «СБРОСИТЬ НАСТРОЙКИ» — последняя строка меню, значений не имеет.
+RESET_SETTINGS_LABEL = "СБРОСИТЬ НАСТРОЙКИ"
+
 class SettingsManager:
     def __init__(self, sound_manager=None, settings_file: str | None = None):
         self.sound_manager = sound_manager
@@ -60,7 +77,10 @@ class SettingsManager:
             except:
                 pass
         elif key == "crt_enabled":
-            pass  # CRT toggled via controller.effects_enabled / renderer
+            # Runtime-флаг живёт в controller.effects_enabled (баг F-07):
+            # __main__ применяет настройку при старте, контроллер
+            # синхронизирует его в toggle_effects/_cycle_setting.
+            pass
 
     def reset_to_defaults(self):
         """Сбрасывает все настройки к DEFAULT_SETTINGS и применяет их."""

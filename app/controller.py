@@ -35,6 +35,7 @@ from core.events import (
     RobotLostLife,
 )
 from .robot_head import CozmoHead
+from .settings import SETTINGS_ITEMS
 from .version import VERSION
 
 if TYPE_CHECKING:
@@ -47,6 +48,18 @@ LOG_NUMBER_WIDTH = 4
 LOG_CITY_WIDTH = 18
 LOG_AUTHOR_WIDTH = 7
 LOG_STATUS_WIDTH = 6
+# Жёсткий предел журнала ходов: показывается только LOG_MAX_ROWS строк,
+# остальное — ограниченный «хвост» (баг F-23, утечка на длинных сессиях).
+LOG_ROWS_MAX = 500
+# Ограничение last_events_trace: emotions смотрят только хвост (F-23).
+EVENTS_TRACE_MAX = 100
+
+# --- Ввод (баг F-15: константа вместо magic number) ---
+MAX_INPUT_LENGTH = 40
+
+# --- Typewriter (баг F-11: скорость из настройки typewriter_speed) ---
+TYPEWRITER_BASE_SPEED = 0.025   # сек/символ при скорости 1.0 (сообщения)
+BOOT_TYPEWRITER_BASE_SPEED = 0.01  # сек/символ при скорости 1.0 (boot)
 
 # Статусы
 LOG_OK = "OK   "
@@ -92,8 +105,13 @@ BOOT_LINES: list[str] = [
 # --- Error codes (Error Directory style) ---
 # Маппинг: (ключевой паттерн ядра, категория) -> (код, стилизованное сообщение)
 ERROR_CODES: dict[str, tuple[str, str]] = {
-    # 1. Город не найден в базе
+    # 1. Город не найден в базе (две формулировки: юзабельная и ядровая
+    # «ТАКОГО ГОРОДА НЕТ В БАЗЕ» — баг F-04, чтобы паттерны не ослепли)
     "НЕ НАЙДЕН": (
+        "ERR 0x12",
+        "ОБЪЕКТ НЕ НАЙДЕН В РЕЕСТРЕ",
+    ),
+    "НЕТ В БАЗЕ": (
         "ERR 0x12",
         "ОБЪЕКТ НЕ НАЙДЕН В РЕЕСТРЕ",
     ),
@@ -154,11 +172,12 @@ class Controller:
         self._last_robot_city: str | None = None
 
         # UI-состояние анимаций
+        # Единый источник правды о CRT — настройка crt_enabled;
+        # __main__ синхронизирует этот флаг при старте и на F2 (F-07).
         self.effects_enabled: bool = True
         self.typewriter_text: str | None = None
         self._typewriter_index: int = 0
         self._typewriter_accum: float = 0.0
-        self._typewriter_speed: float = 0.025
 
         # 3.7a: журнал
         self._log_rows: list[str] = []
@@ -191,7 +210,6 @@ class Controller:
         self._boot_typewriter_text: str = ""
         self._boot_typewriter_index: int = 0
         self._boot_typewriter_accum: float = 0.0
-        self._boot_typewriter_speed: float = 0.01  # 10 мс на символ — быстрый boot
         self._boot_done: bool = False
 
         # 3.7a2: голова робота
@@ -244,20 +262,79 @@ class Controller:
     def state(self):
         return self._game.snapshot()
 
+    @property
+    def _typewriter_multiplier(self) -> float:
+        """Множитель скорости текста из настройки typewriter_speed (F-11).
+
+        0.5 — МЕДЛЕННО, 1.0 — НОРМ, 2.0 — БЫСТРО. Без настроек (тесты)
+        или при некорректном значении возвращается 1.0.
+        """
+        if self.settings:
+            try:
+                value = float(self.settings.get("typewriter_speed", 1.0))
+            except (TypeError, ValueError):
+                value = 1.0
+            if value > 0:
+                return value
+        return 1.0
+
+    @property
+    def _typewriter_effective_speed(self) -> float:
+        """Секунд на символ с учётом настройки скорости (F-11)."""
+        return TYPEWRITER_BASE_SPEED / self._typewriter_multiplier
+
+    @property
+    def _boot_typewriter_effective_speed(self) -> float:
+        """Секунд на символ boot-typewriter с учётом настройки (F-11)."""
+        return BOOT_TYPEWRITER_BASE_SPEED / self._typewriter_multiplier
+
     def start_level(self, level_number: int) -> None:
         """Запускает уровень (вызывает game.start_level)."""
-        self.input_text = ""
-        self.selected_action_index = 0
-        self.last_error = None
-        self._hint_last_city = None
-        self._last_accepted_city = None
-        self._last_robot_city = None
-        self._scanning = False
-        self._scanning_t = 0.0
-        self._pending_events = []
+        self._reset_ui_state()
         self._game.start_level(level_number)
         # Автосохранение ТОЛЬКО после реального действия (не при старте)
         # _autosave() будет вызываться из submit_city, use_hint, accuse_robot
+
+    def _reset_ui_state(self) -> None:
+        """Полный сброс UI-состояния при старте смены (баг F-21).
+
+        Без этого между сменами «перетекают» таймеры ROBOT_THINKING,
+        вспышка «ЛОЖЬ РАСКРЫТА», trace событий, блоки подсказок,
+        модалки и эмоция головы (робот оставался sleeping).
+        Статистика и журнал ходов здесь НЕ сбрасываются — это
+        сессионные данные (их сбрасывает new_game).
+        """
+        self.input_text = ""
+        self.selected_action_index = 0
+        self.last_error = None
+        self.last_events_trace = []
+        self._hint_last_city = None
+        self._last_accepted_city = None
+        self._last_robot_city = None
+        self._hint_block_active = False
+        self._hint_block_city = ""
+        self._hint_block_remaining = 0
+        self._error_message = ""
+        self._error_message_details = ""
+        self._scanning = False
+        self._scanning_t = 0.0
+        self._pending_events = []
+        self._robot_thinking_timer = 0.0
+        self._robot_thinking_initial_timer = 0.0
+        self._robot_thinking_events = []
+        self._flash_text = None
+        self._flash_timer = 0.0
+        self.typewriter_text = None
+        self._typewriter_index = 0
+        self._typewriter_accum = 0.0
+        self._confirm_exit_to_menu = False
+        self._save_on_exit_modal = False
+        self._reset_settings_modal = False
+        self._delete_slot_modal = False
+        self._journal_selected_index = 0
+        self._last_emotion = "neutral"
+        self._prev_phase = ""
+        self._head.set_emotion("neutral")
 
     def _autosave(self) -> None:
         """Автосохранение прогресса."""
@@ -291,9 +368,15 @@ class Controller:
     # --- Ввод текста ---
 
     def add_char(self, ch: str) -> None:
-        """Добавляет символ в текущий ввод (макс. 40 символов)."""
-        if len(self.input_text) < 40:
-            self.input_text += ch
+        """Добавляет символ в текущий ввод (макс. MAX_INPUT_LENGTH).
+
+        При достижении лимит становится видимым (баг F-15): ввод
+        больше не растёт молча, игрок видит сообщение о лимите.
+        """
+        if len(self.input_text) >= MAX_INPUT_LENGTH:
+            self.last_error = f"ЛИМИТ ВВОДА: {MAX_INPUT_LENGTH} СИМВОЛОВ"
+            return
+        self.input_text += ch
 
     def backspace(self) -> None:
         """Удаляет последний символ."""
@@ -319,9 +402,10 @@ class Controller:
         return False
 
     def move_up(self) -> None:
-        # В SETTINGS фазе навигация по 7 пунктам настроек
+        # В SETTINGS фазе навигация по пунктам SETTINGS_ITEMS + сброс
         if self.state.phase == "SETTINGS":
-            self.selected_action_index = (self.selected_action_index - 1) % 7
+            n_settings = len(SETTINGS_ITEMS) + 1
+            self.selected_action_index = (self.selected_action_index - 1) % n_settings
             return
         
         actions = self.state.available_actions
@@ -334,9 +418,10 @@ class Controller:
                 return
 
     def move_down(self) -> None:
-        # В SETTINGS фазе навигация по 7 пунктам настроек
+        # В SETTINGS фазе навигация по пунктам SETTINGS_ITEMS + сброс
         if self.state.phase == "SETTINGS":
-            self.selected_action_index = (self.selected_action_index + 1) % 7
+            n_settings = len(SETTINGS_ITEMS) + 1
+            self.selected_action_index = (self.selected_action_index + 1) % n_settings
             return
         
         actions = self.state.available_actions
@@ -478,12 +563,17 @@ class Controller:
                     # Блокируем блок подсказки при принятом ходе
                     self._hint_block_active = False
                 elif isinstance(ev, CityRejected):
-                    city_display = self.input_text.strip()
-                    # 5.0: форматируем ошибку с кодом
-                    self.last_error = format_error_code(
-                        f'!! "{city_display}" НЕ НАЙДЕН В БАЗЕ.'
-                    )
-                    self._error_message_details = '      попробуйте другой город.'
+                    # Причина отказа — из ядра, а не свой текст (баг F-04):
+                    # «уже использовался», «не та буква», «пустой ввод»
+                    # должны доходить до экрана настоящими. «!!» — устоявшийся
+                    # косметический маркер ошибки UI (P1). Стилизация в код
+                    # Error Directory не съедает конкретику: ядровый
+                    # оригинал дублируется строкой ниже.
+                    self.last_error = format_error_code(f"!! {ev.message}")
+                    if self.last_error != f"!! {ev.message}":
+                        self._error_message_details = f"      {ev.message}"
+                    else:
+                        self._error_message_details = ""
 
             if city_accepted:
                 # Новая механика: сразу остаёмся в PLAYER_INPUT, без сканирования и ROBOT_ANSWERED
@@ -522,17 +612,32 @@ class Controller:
                             self._add_log(ev.display_name, "РОБОТ", LOG_QUESTION)
                             self._last_emotion = "thinking"
                             self._head.set_emotion("thinking", hold=2.0)
-                    
-                    # Принудительно возвращаем фазу и действия в PLAYER_INPUT
-                    self._game.state.phase = PLAYER_INPUT
-                    self._game.state.available_actions = ["ОТПРАВИТЬ", "ПОДСКАЗКА"]
-                    
+
+                    # Терминальную фазу НЕ перезаписываем (баг F-05):
+                    # ядро могло завершить смену (АРХИВ ИСТОЩЁН ->
+                    # LEVEL_WON) без RobotAnswered — иначе мягкий ступор.
+                    if self._game.state.phase not in (
+                        LEVEL_WON, LEVEL_LOST, GAME_FINISHED
+                    ):
+                        # Возвращаем фазу и действия в PLAYER_INPUT
+                        self._game.state.phase = PLAYER_INPUT
+                        self._game.state.available_actions = [
+                            "ОТПРАВИТЬ", "ПОДСКАЗКА"
+                        ]
+
                     # Автосохранение после реального действия (submit_city)
                     self._autosave()
             return
 
         # Ввод пустой — выполняем действие
-        if "ПОДСКАЗКА" in action:
+        if "ОТПРАВИТЬ" in action:
+            # Пустой Enter отдаём ядру: оно даёт явный отказ
+            # «ВВЕДИТЕ ГОРОД» вместо тишины (баг F-15).
+            events = self._game.submit_city("")
+            for ev in events:
+                if isinstance(ev, CityRejected):
+                    self.last_error = format_error_code(f"!! {ev.message}")
+        elif "ПОДСКАЗКА" in action:
             self._use_hint()
 
     def _start_scanning(self, events: list) -> None:
@@ -559,9 +664,13 @@ class Controller:
                 self._last_emotion = "thinking"
                 self._head.set_emotion("thinking", hold=2.0)
         
-        # Возвращаем фазу и действия в PLAYER_INPUT
-        self._game.state.phase = PLAYER_INPUT
-        self._game.state.available_actions = ["ОТПРАВИТЬ", "ПОДСКАЗКА"]
+        # Возвращаем фазу и действия в PLAYER_INPUT, только если фаза
+        # не терминальная (страховка от F-05: ядро могло завершить смену)
+        if self._game.state.phase not in (
+            LEVEL_WON, LEVEL_LOST, GAME_FINISHED
+        ):
+            self._game.state.phase = PLAYER_INPUT
+            self._game.state.available_actions = ["ОТПРАВИТЬ", "ПОДСКАЗКА"]
 
     def _use_hint(self) -> None:
         """Использует подсказку."""
@@ -638,6 +747,16 @@ class Controller:
                 self._add_log("", "ТЫ", LOG_ERR)
                 self.stats["false_accusations"] += 1
                 self.last_error = format_error_code(ev.message)
+            elif isinstance(ev, RobotAnswered):
+                # Замена после верного обвинения (баг F-06): робот жив,
+                # ядро выдало новый ответ — журнал должен его получить.
+                self._last_robot_city = ev.display_name
+                self._add_log(ev.display_name, "РОБОТ", LOG_QUESTION)
+
+        # Действия — UI-шные, а не ядровые (баг F-06): ядро возвращает
+        # ["ВВЕСТИ ГОРОД", ...], UI работает с ["ОТПРАВИТЬ", ...].
+        if self._game.state.phase == PLAYER_INPUT:
+            self._game.state.available_actions = ["ОТПРАВИТЬ", "ПОДСКАЗКА"]
         
         # Обновляем эмоцию головы после обвинения
         self._update_emotion()
@@ -704,10 +823,10 @@ class Controller:
         if "ПОВТОРИТЬ" in action:
             self.start_level(state.level)
         elif "ВЫЙТИ" in action:
-            self.last_error = "ВЫЙТИ"
+            self._should_exit = True
 
     def _handle_game_finished(self, action: str) -> None:
-        self.last_error = "ВЫЙТИ"
+        self._should_exit = True
 
     def _handle_menu(self, action: str) -> None:
         """Обработка MENU."""
@@ -729,7 +848,7 @@ class Controller:
             self._delete_slot_modal = False
             self._load_journal_slots()
         elif "ВЫХОД" in action:
-            self.last_error = "ВЫЙТИ"
+            self._should_exit = True
 
     def _handle_level_intro(self, action: str) -> None:
         """Обработка LEVEL_INTRO."""
@@ -821,7 +940,8 @@ class Controller:
     # --- Выход ---
 
     def should_exit(self) -> bool:
-        return self.last_error == "ВЫЙТИ"
+        """True если игрок запросил выход (баг F-12: флаг, а не sentinel)."""
+        return self._should_exit
 
     # --- Информационные свойства ---
 
@@ -925,10 +1045,11 @@ class Controller:
             self._boot_typewriter_text = "\n".join(BOOT_LINES)
 
         self._boot_typewriter_accum += dt
-        while (self._boot_typewriter_accum >= self._boot_typewriter_speed
+        boot_speed = self._boot_typewriter_effective_speed
+        while (self._boot_typewriter_accum >= boot_speed
                and self._boot_typewriter_index < len(self._boot_typewriter_text)):
             self._boot_typewriter_index += 1
-            self._boot_typewriter_accum -= self._boot_typewriter_speed
+            self._boot_typewriter_accum -= boot_speed
 
         if self._boot_typewriter_index >= len(self._boot_typewriter_text):
             self._boot_done = True
@@ -1068,7 +1189,7 @@ class Controller:
                 self.input_text = ""
                 self.last_error = None
             elif phase == "MENU":
-                self.last_error = "ВЫЙТИ"
+                self._should_exit = True
             elif phase == LEVEL_WON:
                 # C2: ESC в LEVEL_WON = то же действие, что Enter
                 self.execute_selected()
@@ -1082,8 +1203,11 @@ class Controller:
         if key == "ENTER":
             if self._confirm_exit_to_menu:
                 self.execute_exit_to_menu()
-            elif phase == "SETTINGS" and self.selected_action_index == 6:
-                # 7-й пункт "СБРОСИТЬ НАСТРОЙКИ" — показать модалку
+            elif (
+                phase == "SETTINGS"
+                and self.selected_action_index == len(SETTINGS_ITEMS)
+            ):
+                # Последний пункт «СБРОСИТЬ НАСТРОЙКИ» — показать модалку
                 self._reset_settings_modal = True
             else:
                 self.execute_selected()
@@ -1096,7 +1220,9 @@ class Controller:
     def _add_log(self, city: str, author: str, status: str) -> None:
         """Добавляет строку в журнал."""
         self._log_counter += 1
-        num = f"#{self._log_counter:02d}"
+        # Нумерация согласована с LOG_NUMBER_WIDTH=4 (баг F-17):
+        # «#001» — 4 символа, вёрстка не ломается после 99 записей.
+        num = f"#{self._log_counter:03d}"
         city_display = city[:LOG_CITY_WIDTH]
         if len(city) > LOG_CITY_WIDTH:
             city_display = city[:LOG_CITY_WIDTH - 1] + "\u2026"
@@ -1104,11 +1230,19 @@ class Controller:
         row = f"{num}  {city_display:<{LOG_CITY_WIDTH}}  {author_display}{status}"
         max_len = LOG_NUMBER_WIDTH + 2 + LOG_CITY_WIDTH + 2 + LOG_AUTHOR_WIDTH + LOG_STATUS_WIDTH
         self._log_rows.append(row[:max_len])
+        # Ограничение размера (баг F-23): показывается только хвост
+        if len(self._log_rows) > LOG_ROWS_MAX:
+            del self._log_rows[: len(self._log_rows) - LOG_ROWS_MAX]
 
     def _add_events_trace(self, events: list) -> None:
         """Добавляет имена событий в trace для post-event эмоций."""
         for ev in events:
             self.last_events_trace.append(type(ev).__name__)
+        # Ограничение размера (баг F-23): эмоции смотрят только хвост
+        if len(self.last_events_trace) > EVENTS_TRACE_MAX:
+            del self.last_events_trace[
+                : len(self.last_events_trace) - EVENTS_TRACE_MAX
+            ]
 
     # ------------------------------------------------------------------ #
     # Методы обновления UI-состояния
@@ -1119,13 +1253,14 @@ class Controller:
         # Обновляем boot typewriter
         self.boot_update(dt)
 
-        # Обновляем typewriter если активен
+        # Обновляем typewriter если активен (скорость — из настройки, F-11)
         if self.typewriter_text is not None:
             self._typewriter_accum += dt
-            while (self._typewriter_accum >= self._typewriter_speed
+            speed = self._typewriter_effective_speed
+            while (self._typewriter_accum >= speed
                    and self._typewriter_index < len(self.typewriter_text)):
                 self._typewriter_index += 1
-                self._typewriter_accum -= self._typewriter_speed
+                self._typewriter_accum -= speed
 
         # Обновляем голову
         self._head.update(dt)
@@ -1234,47 +1369,50 @@ class Controller:
         return ""
 
     def toggle_effects(self) -> None:
+        """Переключает CRT-эффекты (F2 и оверлеи).
+
+        Единый источник правды — настройка crt_enabled (баг F-07):
+        runtime-флаг и сохранённое значение синхронизируются здесь,
+        при старте __main__ читает настройку в этот флаг.
+        """
         self.effects_enabled = not self.effects_enabled
+        if self.settings:
+            self.settings.set("crt_enabled", self.effects_enabled)
 
     def _cycle_setting(self, forward: bool) -> None:
-        """Циклически изменяет значение текущей настройки."""
+        """Циклически изменяет значение текущей настройки.
+
+        Список настроек — единый источник SETTINGS_ITEMS (баг F-16);
+        последний пункт (сброс) значений не имеет.
+        """
         if not self.settings:
             return
-        
-        # Индекс 6 = "СБРОСИТЬ НАСТРОЙКИ" — LEFT/RIGHT ничего не делают
+
         idx = self.selected_action_index
-        if idx >= 6:
-            # Index 6 is reset settings (handled by ENTER in handle_hotkey)
-            # Indices >= 7 shouldn't exist, but guard anyway
+        # Последний пункт — «СБРОСИТЬ НАСТРОЙКИ» (обрабатывает ENTER)
+        if idx >= len(SETTINGS_ITEMS):
             return
-            
-        settings_items = [
-            ("crt_enabled", [True, False]),
-            ("fullscreen", [True, False]),
-            ("typewriter_speed", [0.5, 1.0, 2.0]),
-            ("master_volume", [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]),
-            ("music_volume", [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]),
-            ("sfx_volume", [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]),
-        ]
-        
-        if idx < 0 or idx >= len(settings_items):
-            return
-            
-        key, options = settings_items[idx]
+
+        key = SETTINGS_ITEMS[idx][1]
+        options = SETTINGS_ITEMS[idx][2]
+
         current_val = self.settings.get(key)
-        
+
         try:
             current_idx = options.index(current_val)
         except ValueError:
             current_idx = 0
-            
+
         if forward:
             new_idx = (current_idx + 1) % len(options)
         else:
             new_idx = (current_idx - 1) % len(options)
-            
+
         new_val = options[new_idx]
         self.settings.set(key, new_val)
+        # CRT: runtime-флаг держим синхронным с настройкой (баг F-07)
+        if key == "crt_enabled":
+            self.effects_enabled = bool(new_val)
         self.state.set_message("НАСТРОЙКА СОХРАНЕНА", "info")
 
     # ------------------------------------------------------------------ #

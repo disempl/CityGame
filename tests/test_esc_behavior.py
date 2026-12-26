@@ -18,14 +18,14 @@ def test_esc_in_player_input_shows_confirmation():
 
 
 def test_esc_in_menu_closes_game():
-    """ESC в MENU должен установить флаг выхода."""
+    """ESC в MENU должен установить флаг выхода (баг F-12: флаг, не sentinel)."""
     db = CityDatabase()
     game = Game(db)
     controller = Controller(game)
     controller._game.state.phase = "MENU"
-    
+
     controller.handle_hotkey("ESC")
-    assert controller.last_error == "ВЫЙТИ"
+    assert controller.should_exit()
 
 
 def test_confirm_exit_transitions_to_menu():

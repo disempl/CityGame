@@ -17,7 +17,22 @@ import pygame
 from .fonts import FontManager
 from .tty_grid import TTYTextGrid
 from .theme import Theme
+from .settings import SETTINGS_ITEMS, RESET_SETTINGS_LABEL
 from .version import VERSION
+
+
+# Форматтеры значений настроек для экрана НАСТРОЙКИ (F-16: список
+# настроек — единый источник SETTINGS_ITEMS, здесь только отображение)
+SETTINGS_FORMATTERS: dict = {
+    "crt_enabled": lambda v: "ВКЛ" if v else "ВЫКЛ",
+    "fullscreen": lambda v: "ВКЛ" if v else "ВЫКЛ",
+    "typewriter_speed": lambda v: (
+        "НОРМ" if v == 1.0 else ("БЫСТРО" if v > 1.0 else "МЕДЛЕННО")
+    ),
+    "master_volume": lambda v: f"{int(v * 100)}%",
+    "music_volume": lambda v: f"{int(v * 100)}%",
+    "sfx_volume": lambda v: f"{int(v * 100)}%",
+}
 
 
 # Эмоции для отображения над головой
@@ -367,16 +382,12 @@ class Renderer:
         left_col = 1
         right_col = 64
 
-        # Левая колонка: настройки
+        # Левая колонка: настройки (единый список SETTINGS_ITEMS, F-16)
         settings_items = [
-            ("ВИЗУАЛЬНЫЕ ЭФФЕКТЫ (CRT)", "crt_enabled", lambda v: "ВКЛ" if v else "ВЫКЛ"),
-            ("ПОЛНЫЙ ЭКРАН", "fullscreen", lambda v: "ВКЛ" if v else "ВЫКЛ"),
-            ("СКОРОСТЬ ТЕКСТА", "typewriter_speed", lambda v: "НОРМ" if v == 1.0 else ("БЫСТРО" if v > 1.0 else "МЕДЛЕННО")),
-            ("ГРОМКОСТЬ ЗВУКОВ", "master_volume", lambda v: f"{int(v * 100)}%"),
-            ("ГРОМКОСТЬ МУЗЫКИ", "music_volume", lambda v: f"{int(v * 100)}%"),
-            ("ГРОМКОСТЬ SFX", "sfx_volume", lambda v: f"{int(v * 100)}%"),
-            ("СБРОСИТЬ НАСТРОЙКИ", None, None),
+            (label, key, SETTINGS_FORMATTERS.get(key))
+            for label, key, _options in SETTINGS_ITEMS
         ]
+        settings_items.append((RESET_SETTINGS_LABEL, None, None))
 
         selected_idx = getattr(controller, 'selected_action_index', 0)
 

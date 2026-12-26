@@ -80,6 +80,9 @@ def main() -> None:
         save_manager = SaveManager()
         controller.settings = settings
         controller.save_manager = save_manager
+        # Единый источник правды о CRT — настройка (баг F-07):
+        # сохранённое значение применяется при старте.
+        controller.effects_enabled = bool(settings.get("crt_enabled", True))
 
         running = True
         last_phase = controller.state.phase
@@ -139,8 +142,10 @@ def main() -> None:
                 sound_manager.stop_music()
                 sound_manager.start_menu_music()
             
-            # При переходе в игру из MENU запускаем игровую музыку
-            elif current_phase in ("LEVEL_INTRO", "PLAYER_INPUT", "SCANNING") and last_phase == "MENU":
+            # При переходе в игру из MENU или JOURNAL запускаем игровую
+            # музыку (баг F-20: загрузка смены из журнала раньше
+            # оставляла музыку меню)
+            elif current_phase in ("LEVEL_INTRO", "PLAYER_INPUT", "SCANNING") and last_phase in ("MENU", "JOURNAL"):
                 sound_manager.stop_music()
                 sound_manager.start_game_music()
             
@@ -220,9 +225,9 @@ def _handle_keydown(
 
     # Служебные клавиши
     if event.key == pygame.K_F2:
-        if controller.settings:
-            current = controller.settings.get("crt_enabled", True)
-            controller.settings.set("crt_enabled", not current)
+        # F2 — CRT вкл/выкл (баг F-07): toggle синхронизирует
+        # runtime-флаг и сохранённую настройку crt_enabled.
+        controller.toggle_effects()
         return True
 
     # Пропускаем typewriter

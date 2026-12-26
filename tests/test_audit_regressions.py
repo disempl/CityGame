@@ -5,10 +5,25 @@
 - F-01: зашитый сид 42 в продакшн-точке входа;
 - F-02: повторные обвинения съедают жизни;
 - F-14: грязные слоги и неуникальный fallback-фейк.
+
+Батч 2 (карточка 0002b, контроллер/UI):
+- F-04: причина отказа ядра доходит до экрана;
+- F-05: терминальная фаза не перезаписывается;
+- F-06: замена после верного обвинения попадает в журнал и UI-действия;
+- F-07: CRT-настройка и runtime-флаг синхронны;
+- F-11: скорость текста берётся из настройки;
+- F-12: выход — флаг, а не sentinel «ВЫЙТИ»;
+- F-15: лимит ввода — константа, пустой Enter даёт отказ ядра;
+- F-16: единый список настроек для навигации и цикла;
+- F-17: нумерация журнала согласована с LOG_NUMBER_WIDTH;
+- F-21: полный сброс UI-состояния при старте смены;
+- F-23: коллекции ограничены по размеру.
 """
 
 import random
 import unittest
+
+import pygame
 
 from core.database import CityDatabase
 from core.game import Game
@@ -17,6 +32,7 @@ from core.game_state import (
     ROBOT_ANSWERED,
     LEVEL_WON,
     LEVEL_LOST,
+    GAME_FINISHED,
 )
 from core.events import (
     CityRejected,
@@ -25,6 +41,15 @@ from core.events import (
 )
 from core.robot import Robot
 from core.city_utils import get_next_letter
+from app.controller import (
+    Controller,
+    MAX_INPUT_LENGTH,
+    EVENTS_TRACE_MAX,
+    LOG_ROWS_MAX,
+    TYPEWRITER_BASE_SPEED,
+    BOOT_TYPEWRITER_BASE_SPEED,
+)
+from app.settings import SettingsManager, SETTINGS_ITEMS
 
 
 def _greedy_play(game: Game, db: CityDatabase, max_turns: int = 80) -> list[str]:
@@ -227,6 +252,367 @@ class TestF14FakeCities(unittest.TestCase):
         self.assertIsNotNone(ans)
         self.assertTrue(ans.normalized_name.startswith("аинск"))
         self.assertNotIn(ans.normalized_name, used)
+
+
+def _make_ctrl(level: int = 1, seed: int = 42) -> tuple[Controller, Game]:
+    """Контроллер в детерминированном режиме (без ROBOT_THINKING)."""
+    pygame.font.init()
+    db = CityDatabase()
+    game = Game(db, random_seed=seed)
+    game.start_level(level)
+    ctrl = Controller(game)
+    ctrl._head._deterministic = True
+    return ctrl, game
+
+
+def _force_player_input(game: Game) -> None:
+    """Переводит игру в PLAYER_INPUT с UI-действиями.
+
+    Имитирует то, что делает контроллер в новой механике: после
+    submit_city ядро ставит ROBOT_ANSWERED, а UI остаётся в
+    PLAYER_INPUT и обвиняет по «1».
+    """
+    game.state.phase = PLAYER_INPUT
+    game.state.available_actions = ["ОТПРАВИТЬ", "ПОДСКАЗКА"]
+
+
+class TestF04RejectionReason(unittest.TestCase):
+    """F-04: причина отказа ядра доходит до экрана."""
+
+    def test_wrong_letter_reason_reaches_screen(self):
+        """Не та буква -> код 0x21 + ядровый оригинал в detalle."""
+        ctrl, game = _make_ctrl(level=2)
+        # Валидный ход, чтобы получить required_letter
+        game.submit_city("москва")
+        _force_player_input(game)
+        letter = game.state.required_letter
+        # Город не на требуемую букву
+        wrong = next(
+            name for name in sorted(game.database.real_cities)
+            if name and name[0] != letter and name not in game.used_names
+        )
+        ctrl.clear_input()
+        ctrl.add_char(wrong)
+        ctrl.execute_selected()
+        self.assertIn("НЕСОВПАДЕНИЕ ТОПОЛОГИЧЕСКОГО КОДА", ctrl.last_error)
+        self.assertIn("БУКВУ", ctrl._error_message_details)
+
+    def test_already_used_reason_reaches_screen(self):
+        """Повтор города -> код 0x18."""
+        ctrl, game = _make_ctrl(level=2)
+        game.submit_city("москва")
+        _force_player_input(game)
+        ctrl.clear_input()
+        ctrl.add_char("москва")
+        ctrl.execute_selected()
+        self.assertIn("ЗАПИСЬ УЖЕ ОБРАБОТАНА", ctrl.last_error)
+
+    def test_not_real_reason_reaches_screen(self):
+        """Несуществующий город -> код 0x12."""
+        ctrl, game = _make_ctrl(level=1)
+        _force_player_input(game)
+        ctrl.add_char("абвгдежзик")
+        ctrl.execute_selected()
+        self.assertIn("ОБЪЕКТ НЕ НАЙДЕН В РЕЕСТРЕ", ctrl.last_error)
+
+
+class TestF05TerminalPhaseNotOverwritten(unittest.TestCase):
+    """F-05: АРХИВ ИСТОЩЁН не затирается в PLAYER_INPUT."""
+
+    def test_archive_exhausted_keeps_level_won(self):
+        ctrl, game = _make_ctrl(level=1)
+
+        class _DeadRobot:
+            """Робот, у которого ответы закончились (архив исчерпан)."""
+
+            def choose_answer(self, *args, **kwargs):
+                return None
+
+        game.robot = _DeadRobot()
+        ctrl.add_char("москва")
+        ctrl.execute_selected()
+        # Ядро поставило LEVEL_WON — контроллер не должен перезаписать
+        self.assertEqual(ctrl.current_phase, LEVEL_WON)
+        self.assertEqual(
+            ctrl.available_actions, ["СЛЕДУЮЩИЙ УРОВЕНЬ"]
+        )
+
+
+class TestF06ReplacementAfterCorrectAccusation(unittest.TestCase):
+    """F-06: замена после верного обвинения — в журнале и в UI-действиях."""
+
+    def test_replacement_logged_and_actions_ui_style(self):
+        # Уровень 2: у робота 3 жизни — после верного обвинения он жив
+        ctrl, game = _make_ctrl(level=2)
+        game.submit_city("москва")
+        game.pending_robot_answer.is_fake = True
+        fake_display = game.pending_robot_answer.display_name
+        _force_player_input(game)
+
+        ctrl.handle_hotkey("1")  # обвинение
+
+        # Фейк в журнале как раскрытая ложь
+        lie_rows = [r for r in ctrl.log_rows if fake_display in r]
+        self.assertTrue(lie_rows, "раскрытый фейк не попал в журнал")
+        # Замена робота — отдельная строка РОБОТ
+        replacement = game.pending_robot_answer
+        self.assertIsNotNone(replacement)
+        repl_rows = [
+            r for r in ctrl.log_rows
+            if replacement.display_name in r and "РОБОТ" in r
+        ]
+        self.assertTrue(
+            repl_rows,
+            f"замена {replacement.display_name!r} не в журнале",
+        )
+        # Действия — UI-шные, не ядровые
+        self.assertEqual(ctrl.available_actions, ["ОТПРАВИТЬ", "ПОДСКАЗКА"])
+        self.assertEqual(ctrl.current_phase, PLAYER_INPUT)
+
+
+class TestF07CrtSingleSourceOfTruth(unittest.TestCase):
+    """F-07: runtime-флаг CRT и настройка синхронны."""
+
+    def _settings(self) -> SettingsManager:
+        return SettingsManager(settings_file=_tmp_settings_path())
+
+    def test_toggle_effects_syncs_settings(self):
+        ctrl, _game = _make_ctrl(level=1)
+        settings = self._settings()
+        ctrl.settings = settings
+        self.assertTrue(ctrl.effects_enabled)
+        self.assertTrue(settings.get("crt_enabled"))
+
+        ctrl.toggle_effects()
+        self.assertFalse(ctrl.effects_enabled)
+        self.assertFalse(settings.get("crt_enabled"))
+
+        ctrl.toggle_effects()
+        self.assertTrue(ctrl.effects_enabled)
+        self.assertTrue(settings.get("crt_enabled"))
+
+    def test_cycle_crt_setting_syncs_runtime(self):
+        ctrl, _game = _make_ctrl(level=1)
+        settings = self._settings()
+        ctrl.settings = settings
+        _game.state.phase = "SETTINGS"
+        _game.state.available_actions = ["ИЗМЕНИТЬ"]
+        ctrl.selected_action_index = 0  # ВИЗУАЛЬНЫЕ ЭФФЕКТЫ (CRT)
+
+        ctrl.handle_hotkey("LEFT")  # True -> False
+        self.assertFalse(ctrl.effects_enabled)
+        self.assertFalse(settings.get("crt_enabled"))
+
+        ctrl.handle_hotkey("RIGHT")  # False -> True
+        self.assertTrue(ctrl.effects_enabled)
+
+
+class TestF11TypewriterSpeedSetting(unittest.TestCase):
+    """F-11: скорость текста берётся из настройки typewriter_speed."""
+
+    def test_effective_speed_scales_with_setting(self):
+        ctrl, _game = _make_ctrl(level=1)
+        # Без настроек — базовая скорость
+        self.assertEqual(
+            ctrl._typewriter_effective_speed, TYPEWRITER_BASE_SPEED
+        )
+        self.assertEqual(
+            ctrl._boot_typewriter_effective_speed,
+            BOOT_TYPEWRITER_BASE_SPEED,
+        )
+
+        settings = SettingsManager(settings_file=_tmp_settings_path())
+        ctrl.settings = settings
+        settings.set("typewriter_speed", 2.0)
+        self.assertAlmostEqual(
+            ctrl._typewriter_effective_speed, TYPEWRITER_BASE_SPEED / 2.0
+        )
+        self.assertAlmostEqual(
+            ctrl._boot_typewriter_effective_speed,
+            BOOT_TYPEWRITER_BASE_SPEED / 2.0,
+        )
+        settings.set("typewriter_speed", 0.5)
+        self.assertAlmostEqual(
+            ctrl._typewriter_effective_speed, TYPEWRITER_BASE_SPEED * 2.0
+        )
+
+    def test_typewriter_types_faster_at_high_speed(self):
+        ctrl, _game = _make_ctrl(level=1)
+        settings = SettingsManager(settings_file=_tmp_settings_path())
+        ctrl.settings = settings
+        settings.set("typewriter_speed", 2.0)
+        ctrl.set_typewriter("абвгдежзиклмнопрстуфхцчшщ")
+        for _ in range(10):
+            ctrl.update(0.05)
+        fast_shown = len(ctrl.typewriter_visible)
+
+        ctrl2, _game2 = _make_ctrl(level=1)
+        ctrl2.set_typewriter("абвгдежзиклмнопрстуфхцчшщ")
+        for _ in range(10):
+            ctrl2.update(0.05)
+        slow_shown = len(ctrl2.typewriter_visible)
+
+        self.assertGreater(fast_shown, slow_shown)
+
+
+class TestF12ExitFlag(unittest.TestCase):
+    """F-12: выход — флаг _should_exit, sentinel «ВЫЙТИ» удалён."""
+
+    def test_menu_exit_action_sets_flag(self):
+        ctrl, game = _make_ctrl(level=1)
+        game.state.phase = "MENU"
+        game.state.available_actions = ["НАЧАТЬ СМЕНУ", "ЖУРНАЛ СМЕНЫ", "НАСТРОЙКИ", "ВЫХОД"]
+        ctrl.selected_action_index = game.state.available_actions.index("ВЫХОД")
+        ctrl.execute_selected()
+        self.assertTrue(ctrl.should_exit())
+        self.assertNotEqual(ctrl.last_error, "ВЫЙТИ")
+
+    def test_game_finished_sets_flag(self):
+        ctrl, game = _make_ctrl(level=1)
+        game.state.phase = GAME_FINISHED
+        game.state.available_actions = ["ВЫЙТИ"]
+        ctrl.execute_selected()
+        self.assertTrue(ctrl.should_exit())
+
+
+class TestF15InputLimit(unittest.TestCase):
+    """F-15: константа лимита, видимый лимит, ядровый отказ пустого Enter."""
+
+    def test_limit_constant_and_visible_message(self):
+        ctrl, _game = _make_ctrl(level=1)
+        self.assertEqual(MAX_INPUT_LENGTH, 40)
+        for _ in range(MAX_INPUT_LENGTH + 5):
+            ctrl.add_char("а")
+        self.assertEqual(len(ctrl.input_text), MAX_INPUT_LENGTH)
+        # Лимит виден: при попытке ввести сверх — сообщение
+        self.assertIn("ЛИМИТ ВВОДА", ctrl.last_error)
+
+    def test_empty_enter_gives_core_rejection(self):
+        ctrl, game = _make_ctrl(level=1)
+        ctrl.clear_input()
+        game.state.available_actions = ["ОТПРАВИТЬ", "ПОДСКАЗКА"]
+        ctrl.selected_action_index = 0  # ОТПРАВИТЬ
+        ctrl.execute_selected()
+        # Ядровый отказ «ВВЕДИТЕ ГОРОД» (с косметическим маркером «!!»)
+        self.assertIn("ВВЕДИТЕ ГОРОД", ctrl.last_error)
+
+
+class TestF16SettingsSingleList(unittest.TestCase):
+    """F-16: навигация и цикл используют один список SETTINGS_ITEMS."""
+
+    def test_navigation_covers_all_items_plus_reset(self):
+        ctrl, game = _make_ctrl(level=1)
+        game.state.phase = "SETTINGS"
+        game.state.available_actions = ["ИЗМЕНИТЬ"]
+        ctrl.selected_action_index = 0
+        n = len(SETTINGS_ITEMS) + 1  # + «СБРОСИТЬ НАСТРОЙКИ»
+        for step in range(n):
+            ctrl.move_down()
+            self.assertEqual(ctrl.selected_action_index, (step + 1) % n)
+        # Последний пункт — сброс: LEFT/RIGHT его не циклят
+        ctrl.selected_action_index = n - 1
+        settings = SettingsManager(settings_file=_tmp_settings_path())
+        ctrl.settings = settings
+        before = settings.get("sfx_volume")
+        ctrl.handle_hotkey("LEFT")
+        self.assertEqual(settings.get("sfx_volume"), before)
+
+    def test_cycle_typewriter_item(self):
+        ctrl, game = _make_ctrl(level=1)
+        game.state.phase = "SETTINGS"
+        game.state.available_actions = ["ИЗМЕНИТЬ"]
+        settings = SettingsManager(settings_file=_tmp_settings_path())
+        ctrl.settings = settings
+        # Индекс 2 в SETTINGS_ITEMS — СКОРОСТЬ ТЕКСТА
+        typewriter_idx = next(
+            i for i, (_l, key, _o) in enumerate(SETTINGS_ITEMS)
+            if key == "typewriter_speed"
+        )
+        ctrl.selected_action_index = typewriter_idx
+        ctrl.handle_hotkey("RIGHT")  # 1.0 -> 2.0
+        self.assertEqual(settings.get("typewriter_speed"), 2.0)
+        ctrl.handle_hotkey("RIGHT")  # 2.0 -> 0.5 (цикл)
+        self.assertEqual(settings.get("typewriter_speed"), 0.5)
+
+
+class TestF17LogNumbering(unittest.TestCase):
+    """F-17: нумерация журнала после 99 записей не ломает вёрстку."""
+
+    def test_numbering_consistent_for_150_rows(self):
+        ctrl, _game = _make_ctrl(level=1)
+        for i in range(150):
+            ctrl._add_log(f"Город{i}", "ТЫ", "OK   ")
+        rows = ctrl._log_rows
+        self.assertEqual(len(rows), 150)
+        for idx, row in enumerate(rows, start=1):
+            num_part = row[:4]
+            self.assertEqual(num_part[0], "#", f"строка {idx}: {row!r}")
+            self.assertEqual(
+                num_part[1:], f"{idx:03d}", f"строка {idx}: {row!r}"
+            )
+
+
+class TestF21UiStateReset(unittest.TestCase):
+    """F-21: start_level сбрасывает перенакапливающееся UI-состояние."""
+
+    def test_start_level_resets_transient_ui(self):
+        ctrl, game = _make_ctrl(level=1)
+        # Накапливаем «грязное» состояние
+        ctrl.last_events_trace = ["LieExposed", "RobotLostLife"]
+        ctrl._flash_text = "ЛОЖЬ РАСКРЫТА"
+        ctrl._flash_timer = 1.0
+        ctrl._robot_thinking_timer = 2.0
+        ctrl._robot_thinking_events = ["мусор"]
+        ctrl._hint_block_active = True
+        ctrl._hint_block_city = "Казань"
+        ctrl.last_error = "какая-то ошибка"
+        ctrl.typewriter_text = "текст"
+        ctrl._confirm_exit_to_menu = True
+        game.state.phase = LEVEL_WON
+
+        ctrl.start_level(1)
+
+        self.assertEqual(ctrl.last_events_trace, [])
+        self.assertIsNone(ctrl._flash_text)
+        self.assertEqual(ctrl._flash_timer, 0.0)
+        self.assertEqual(ctrl._robot_thinking_timer, 0.0)
+        self.assertEqual(ctrl._robot_thinking_events, [])
+        self.assertFalse(ctrl._hint_block_active)
+        self.assertIsNone(ctrl.last_error)
+        self.assertIsNone(ctrl.typewriter_text)
+        self.assertFalse(ctrl._confirm_exit_to_menu)
+
+
+class TestF23BoundedCollections(unittest.TestCase):
+    """F-23: last_events_trace и _log_rows ограничены по размеру."""
+
+    def test_trace_capped(self):
+        ctrl, _game = _make_ctrl(level=1)
+
+        class _Ev:
+            pass
+
+        for _ in range(EVENTS_TRACE_MAX + 50):
+            ctrl._add_events_trace([_Ev()])
+        self.assertLessEqual(len(ctrl.last_events_trace), EVENTS_TRACE_MAX)
+
+    def test_log_rows_capped(self):
+        ctrl, _game = _make_ctrl(level=1)
+        for i in range(LOG_ROWS_MAX + 100):
+            ctrl._add_log(f"Город{i}", "ТЫ", "OK   ")
+        self.assertLessEqual(len(ctrl._log_rows), LOG_ROWS_MAX)
+        # Хвост — самые свежие записи
+        self.assertIn(f"Город{LOG_ROWS_MAX + 99}", ctrl._log_rows[-1])
+
+
+def _tmp_settings_path() -> str:
+    """Временный файл настроек, чтобы тесты не трогали рабочий каталог."""
+    import tempfile
+    import os
+    fd, path = tempfile.mkstemp(suffix=".json", prefix="citygame_test_")
+    os.close(fd)
+    os.unlink(path)  # SettingsManager создаст сам
+    return path
 
 
 if __name__ == "__main__":
