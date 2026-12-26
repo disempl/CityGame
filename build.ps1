@@ -3,7 +3,8 @@
 param(
     [string]$PythonExe,
     [switch]$InstallDeps,
-    [switch]$SkipSmoke
+    [switch]$SkipSmoke,
+    [switch]$Console
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,6 +69,12 @@ $pyiArgs = @(
     '--icon', "$RepoRoot\assets\icon.ico",
     'run_game.py'
 )
+
+if (-not $Console) {
+    # ADR-0003: релизная сборка windowed (без консоли); отладочный
+    # вывод идёт в logs/citygame.log. -Console — отладочная сборка.
+    $pyiArgs += '--windowed'
+}
 
 Write-Host 'PYINSTALLER_START'
 & $py @pyiArgs

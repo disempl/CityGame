@@ -99,7 +99,7 @@ def render_header(game: Game) -> None:
     s = game.state
     letter = s.required_letter.upper() if s.required_letter else "—"
     print("-" * 60)
-    print(f"СМЕНА {s.level}/{LAST_LEVEL} | Ход {s.moves_used}/{s.target_moves}"
+    print(f"СМЕНА {s.level}/{LAST_LEVEL} | Ход {s.moves_used}"
           f" | Жизни: вы {s.player_lives}, робот {s.robot_lives}"
           f" | Подсказки: {s.hints_remaining} | Буква: {letter}")
     if s.last_player_city:

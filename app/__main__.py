@@ -23,6 +23,7 @@ from .sound_events import get_sound_for_event
 from .settings import SettingsManager
 from .save_manager import SaveManager
 from .version import VERSION
+from .log_debug import log_debug
 
 from core.database import CityDatabase
 from core.game import Game
@@ -47,11 +48,11 @@ def main() -> None:
             try:
                 _icon_surf = pygame.image.load(_icon_path)
                 pygame.display.set_icon(_icon_surf)
-                print(f"[ICON] set_icon: {_icon_surf.get_size()}")
+                log_debug(f"[ICON] set_icon: {_icon_surf.get_size()}")
             except Exception as e:
-                print(f"[ICON] Failed to set icon: {e}")
+                log_debug(f"[ICON] Failed to set icon: {e}")
         else:
-            print(f"[ICON] icon.ico not found at {_icon_path}")
+            log_debug(f"[ICON] icon.ico not found at {_icon_path}")
 
         theme = Theme
         fonts = FontManager()
@@ -62,11 +63,12 @@ def main() -> None:
         # «АРХИВ ИСТОЩЁН»). Smoke-тест build.ps1 ловит этот выход:
         # exe с пустой/отсутствующей data/ завершается сразу.
         if not database.real_cities:
-            print(
+            # ADR-0003: windowed-сборка не имеет консоли — сообщение
+            # уходит в logs/citygame.log; smoke build.ps1 ловит выход.
+            log_debug(
                 "КРИТИЧЕСКАЯ ОШИБКА: база реальных городов пуста "
                 f"(ожидался файл: {database.cities_path}). "
-                "Проверьте каталог data/ или сборку (data включается в exe).",
-                file=sys.stderr,
+                "Проверьте каталог data/ или сборку (data включается в exe)."
             )
             pygame.quit()
             sys.exit(1)
@@ -142,7 +144,7 @@ def main() -> None:
                             running = False
                     except Exception as exc:
                         controller.last_error = f"ОШИБКА ЯДРА: {exc}"
-                        print(f"ОШИБКА ЯДРА: {exc}", file=sys.stderr)
+                        log_debug(f"ОШИБКА ЯДРА: {exc}")
 
                 # TEXTINPUT для кириллицы (pygame 2.0+)
                 if event.type == pygame.TEXTINPUT:
@@ -195,15 +197,17 @@ def main() -> None:
                     head = controller.head
                     compose_lines = head.compose()
                     compose_hash = hash(tuple(compose_lines))
-                    print(f"RENDERDBG t={t:.2f} det={head.deterministic} "
-                          f"blink_t={head._blink_t:.3f} sacc_t={head._saccade_t:.3f} "
-                          f"eye_closed={head._blink_state == 'closed'} "
-                          f"pupil=({head._saccade_dx},{head._saccade_dy}) "
-                          f"y_off={head._face_y_off} compose_hash={compose_hash}")
+                    log_debug(
+                        f"RENDERDBG t={t:.2f} det={head.deterministic} "
+                        f"blink_t={head._blink_t:.3f} sacc_t={head._saccade_t:.3f} "
+                        f"eye_closed={head._blink_state == 'closed'} "
+                        f"pupil=({head._saccade_dx},{head._saccade_dy}) "
+                        f"y_off={head._face_y_off} compose_hash={compose_hash}"
+                    )
                 
                 pygame.display.flip()
             except Exception as exc:
-                print(f"ОШИБКА РЕНДЕРА: {exc}", file=sys.stderr)
+                log_debug(f"ОШИБКА РЕНДЕРА: {exc}")
                 running = False
 
         # 4.0: остановка звука при выходе
@@ -213,9 +217,9 @@ def main() -> None:
 
         pygame.quit()
     except Exception as exc:
-        print(f"КРИТИЧЕСКАЯ ОШИБКА: {exc}", file=sys.stderr)
         import traceback
-        traceback.print_exc()
+        log_debug(f"КРИТИЧЕСКАЯ ОШИБКА: {exc}")
+        log_debug(traceback.format_exc())
         if sound_manager is not None:
             sound_manager.stop_all()
         pygame.quit()

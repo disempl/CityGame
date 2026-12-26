@@ -253,6 +253,11 @@ class Game:
         self.pending_robot_answer = answer
         self.state.required_letter = get_next_letter(answer.display_name)
         self.state.robot_status = "answered"
+        # LEGACY (ADR-0001): старый поток «принять/обвинить» — UI не
+        # использует фазу ROBOT_ANSWERED: контроллер перезаписывает её
+        # в PLAYER_INPUT, обвинение идёт по «1» в любой момент. Ветки
+        # оставлены для тестов и временного гейта accuse_robot;
+        # не «оживлять» в UI без новой карточки.
         self.state.phase = ROBOT_ANSWERED
         self.state.message = "ВЫБЕРИТЕ ДЕЙСТВИЕ"
         self.state.message_type = MSG_INFO
@@ -457,6 +462,10 @@ class Game:
     # accept_robot_answer
     # ------------------------------------------------------------------ #
 
+    # LEGACY (ADR-0001): из UI недостижим — штраф за пропущенную ложь
+    # (LieMissed) в новой механике не применяется: игрок обвиняет по
+    # «1» в любой момент, пока pending_robot_answer не разрешён.
+    # Оставлено для тестов ядра; не подключать к контроллеру.
     def accept_robot_answer(self) -> list:
         """Принимает ответ робота.
 

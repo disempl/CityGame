@@ -60,10 +60,12 @@ def check_invariants(game: Game, context: str,
     if s.phase not in valid_phases:
         raise Bug(f"{context}: неизвестная фаза {s.phase!r}")
     if warnings is not None and s.moves_used > s.target_moves:
+        # ADR-0002 (решение автора 2026-12-26): target_moves — параметр
+        # кривой лжи, не лимит; перерасход — норма, не баг. Предупреждение
+        # остаётся как информация для балансировки.
         warnings.append(
             f"{context}: ходов {s.moves_used} больше цели {s.target_moves} "
-            f"— смена не завершается по достижении цели ходов "
-            f"(требует решения автора: баг или замысел)")
+            f"— допустимо по ADR-0002 (target_moves — не лимит ходов)")
 
 
 def pick_city(game: Game, db: CityDatabase, strategy: str,

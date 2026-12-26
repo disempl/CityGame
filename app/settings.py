@@ -1,8 +1,8 @@
 import json
 import os
-import sys
 
 from .paths import get_app_dir, atomic_write_json
+from .log_debug import log_debug
 
 DEFAULT_SETTINGS = {
     "crt_enabled": True,
@@ -119,6 +119,4 @@ def _apply_fullscreen_pygame(value: bool) -> None:
         flags = pygame.FULLSCREEN if value else 0
         pygame.display.set_mode((Theme.WIDTH, Theme.HEIGHT), flags)
     except Exception as exc:
-        print(
-            f"[SETTINGS] fullscreen apply failed: {exc}", file=sys.stderr
-        )
+        log_debug(f"[SETTINGS] fullscreen apply failed: {exc}")

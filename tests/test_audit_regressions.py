@@ -25,12 +25,19 @@
 - F-10: пути БД учитывают sys._MEIPASS, fail-fast пустой БД в точке входа;
 - F-19: load/load_slot проверяют version и структуру, битый слот —
   явное сообщение контроллера без падения.
+
+Батч 4 (карточка 0002d, решения автора):
+- A-02: лейбл хода — «ХОД N» без цели (target_moves — параметр кривой
+  лжи, не лимит; ADR-0002) — фиксируется golden-дампами;
+- F-22: отладочный вывод — log_debug() в logs/citygame.log, не print
+  (ADR-0003); build.ps1 windowed по умолчанию, -Console для отладки.
 """
 
 import importlib
 import json
 import os
 import random
+import shutil
 import sys
 import tempfile
 import unittest
@@ -817,6 +824,65 @@ class TestF19CorruptSaves(unittest.TestCase):
         ctrl.save_manager = sm
         ctrl.load_game()
         self.assertIn("СОХРАНЕНИЕ ПОВРЕЖДЕНО", ctrl.last_error)
+
+
+class TestF22LogDebug(unittest.TestCase):
+    """F-22/ADR-0003: отладка — в лог-файл, не в print/консоль."""
+
+    def test_log_debug_writes_timestamped_line(self):
+        import app.log_debug as log_debug_module
+
+        tmp_dir = tempfile.mkdtemp(prefix="citygame_test_")
+        self.addCleanup(shutil.rmtree, tmp_dir, True)
+        saved = log_debug_module.get_app_dir
+        log_debug_module.get_app_dir = lambda: tmp_dir
+        try:
+            log_debug_module.log_debug("тестовая строка")
+            log_path = os.path.join(tmp_dir, "logs", "citygame.log")
+            self.assertTrue(os.path.exists(log_path))
+            with open(log_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("тестовая строка", content)
+            # Метка времени в начале строки
+            self.assertRegex(content, r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] ")
+        finally:
+            log_debug_module.get_app_dir = saved
+
+    def test_log_debug_swallows_oserror(self):
+        """Недоступный каталог лога — без исключения (игра не падает)."""
+        import app.log_debug as log_debug_module
+
+        fd, path = tempfile.mkstemp(prefix="citygame_test_")
+        os.close(fd)
+        self.addCleanup(os.unlink, path)
+        saved = log_debug_module.get_app_dir
+        # get_app_dir возвращает путь к ФАЙЛУ — makedirs/open внутри
+        # log_debug выбросит OSError, функция обязана проглотить его
+        log_debug_module.get_app_dir = lambda: path
+        try:
+            log_debug_module.log_debug("не должно упасть")
+        finally:
+            log_debug_module.get_app_dir = saved
+
+    def test_production_paths_have_no_print(self):
+        """В продакшн-модулях app/ print не осталось (ADR-0003).
+
+        Исключение — tools/ (консольные утилиты) и тесты.
+        """
+        import app
+
+        app_dir = os.path.dirname(os.path.abspath(app.__file__))
+        offenders = []
+        for name in sorted(os.listdir(app_dir)):
+            if not name.endswith(".py"):
+                continue
+            path = os.path.join(app_dir, name)
+            with open(path, "r", encoding="utf-8") as f:
+                for lineno, line in enumerate(f, 1):
+                    stripped = line.strip()
+                    if stripped.startswith("print("):
+                        offenders.append(f"{name}:{lineno}")
+        self.assertEqual(offenders, [], f"print в app/: {offenders}")
 
 
 def _tmp_settings_path() -> str:

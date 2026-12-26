@@ -14,6 +14,8 @@ from typing import Optional
 import numpy as np
 import pygame
 
+from .log_debug import log_debug
+
 
 class SoundManager:
     """Управляет загрузкой и воспроизведением звуков."""
@@ -60,13 +62,13 @@ class SoundManager:
                 os.path.dirname(__file__), "..", "assets", "sounds"
             )
         self._sound_dir = os.path.normpath(sound_dir)
-        print(f"[SOUND] Mixer initialized: {pygame.mixer.get_init()}")
+        log_debug(f"[SOUND] Mixer initialized: {pygame.mixer.get_init()}")
         self._load_all_sounds()
 
     def _load_all_sounds(self) -> None:
         """Загружает все доступные WAV и MP3 файлы из sound_dir."""
         if not os.path.isdir(self._sound_dir):
-            print(f"[SOUND] Directory not found: {self._sound_dir}")
+            log_debug(f"[SOUND] Directory not found: {self._sound_dir}")
             return
 
         for filename in os.listdir(self._sound_dir):
@@ -78,10 +80,10 @@ class SoundManager:
             try:
                 if os.path.exists(filepath):
                     self._sounds[sound_name] = pygame.mixer.Sound(filepath)
-                    print(f"[SOUND] Loaded: {sound_name}")
+                    log_debug(f"[SOUND] Loaded: {sound_name}")
             except Exception as e:
                 # Если файл повреждён или не может быть загружен — пропускаем
-                print(f"[SOUND] Failed to load {sound_name}: {e}")
+                log_debug(f"[SOUND] Failed to load {sound_name}: {e}")
 
     def play(self, sound_name: str, volume: float = 1.0) -> None:
         """Воспроизводит звук.
@@ -91,14 +93,14 @@ class SoundManager:
             volume: Локальная громкость 0.0-1.0.
         """
         if not self.enabled:
-            print(f"[SOUND] Disabled, skipping: {sound_name}")
+            log_debug(f"[SOUND] Disabled, skipping: {sound_name}")
             return
         if sound_name not in self._sounds:
-            print(f"[SOUND] Not found: {sound_name}")
+            log_debug(f"[SOUND] Not found: {sound_name}")
             return
 
         final_vol = self.master_volume * self.sfx_volume * volume
-        print(f"[SOUND] Playing: {sound_name} (vol={final_vol:.2f}, sfx_vol={self.sfx_volume:.2f})")
+        log_debug(f"[SOUND] Playing: {sound_name} (vol={final_vol:.2f}, sfx_vol={self.sfx_volume:.2f})")
         sound = self._sounds[sound_name]
         ch = sound.play()
         if ch is not None:
@@ -278,7 +280,7 @@ class SoundManager:
             self._procedural_cache[name] = sound
             return sound
         except Exception as e:
-            print(f"[SOUND] Procedural generation failed for {name}: {e}")
+            log_debug(f"[SOUND] Procedural generation failed for {name}: {e}")
             return None
 
     def _gen_hint_sfx(self) -> np.ndarray:
@@ -357,7 +359,7 @@ class SoundManager:
             ch = sound.play()
             if ch is not None:
                 ch.set_volume(self.master_volume * self.sfx_volume * 0.8)
-            print(f"[SOUND] Procedural hint_sfx: len={len(sound.get_raw())} bytes")
+            log_debug(f"[SOUND] Procedural hint_sfx: len={len(sound.get_raw())} bytes")
 
     def play_accuse_sfx(self) -> None:
         """Воспроизводит звук обвинения (процедурный)."""
@@ -368,7 +370,7 @@ class SoundManager:
             ch = sound.play()
             if ch is not None:
                 ch.set_volume(self.master_volume * self.sfx_volume * 0.7)
-            print(f"[SOUND] Procedural accuse_sfx: len={len(sound.get_raw())} bytes")
+            log_debug(f"[SOUND] Procedural accuse_sfx: len={len(sound.get_raw())} bytes")
 
     def play_correct_accusation_sfx(self) -> None:
         """Воспроизводит звук правильного обвинения (низкий «баун»)."""
@@ -379,7 +381,7 @@ class SoundManager:
             ch = sound.play()
             if ch is not None:
                 ch.set_volume(self.master_volume * self.sfx_volume * 0.9)
-            print(f"[SOUND] Procedural correct_accusation_sfx: len={len(sound.get_raw())} bytes")
+            log_debug(f"[SOUND] Procedural correct_accusation_sfx: len={len(sound.get_raw())} bytes")
 
     def play_victory_jingle(self) -> None:
         """Воспроизводит победный джингл (процедурный) или victory.wav если есть."""
@@ -389,11 +391,11 @@ class SoundManager:
         victory_path = os.path.join(self._sound_dir, "victory.wav")
         if os.path.exists(victory_path) and "victory" in self._sounds:
             self.play("victory", 0.8)
-            print("[SOUND] Playing victory.wav")
+            log_debug("[SOUND] Playing victory.wav")
         else:
             sound = self._get_or_create_procedural("victory_jingle", self._gen_victory_jingle)
             if sound:
                 ch = sound.play()
                 if ch is not None:
                     ch.set_volume(self.master_volume * self.sfx_volume * 0.6)
-                print(f"[SOUND] Procedural victory_jingle: len={len(sound.get_raw())} bytes (victory.wav not found)")
+                log_debug(f"[SOUND] Procedural victory_jingle: len={len(sound.get_raw())} bytes (victory.wav not found)")

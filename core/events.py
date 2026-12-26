@@ -98,7 +98,11 @@ class LieExposed(GameEvent):
 
 @dataclass
 class LieMissed(GameEvent):
-    """Ложь робота пропущена."""
+    """Ложь робота пропущена.
+
+    LEGACY (ADR-0001): генерируется только accept_robot_answer,
+    который из UI недостижим. Оставлен для тестов ядра.
+    """
     lie_display_name: str
     message: str
 

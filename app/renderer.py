@@ -463,7 +463,7 @@ class Renderer:
 
         g.put(y, 1,
               f"УРОВЕНЬ {state.level:02d}/10   "
-              f"ХОД {state.moves_used}/{state.target_moves}   "
+              f"ХОД {state.moves_used}   "
               f"СТАТУС: СКАНИРОВАНИЕ",
               fg=pygame.Color(*theme.GREEN))
         y += 1
@@ -552,7 +552,7 @@ class Renderer:
         
         g.put(y, 1,
               f"УРОВЕНЬ {state.level:02d}/10   "
-              f"ХОД {state.moves_used}/{state.target_moves}   "
+              f"ХОД {state.moves_used}   "
               f"СТАТУС: {phase_label}",
               fg=pygame.Color(*theme.GREEN))
         y += 1
@@ -972,7 +972,7 @@ class Renderer:
         y = 1
         g.put(y, 1,
               f"УРОВЕНЬ {state.level:02d}/10   "
-              f"ХОД {state.moves_used}/{state.target_moves}   "
+              f"ХОД {state.moves_used}   "
               f"СТАТУС: ЗАВЕРШЁН",
               fg=pygame.Color(*theme.GREEN))
         y += 1
