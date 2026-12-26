@@ -1,6 +1,6 @@
 # Задача: 0002b — Мажоры и миноры контроллера/UI
 
-- **статус:** в работе
+- **статус:** ждёт приёмки
 - **создана:** 2026-12-26
 - **приоритет:** высокий
 - **ADR:** нет
@@ -47,6 +47,40 @@ F-17, F-20, F-21, F-23.
 
 > Заполняет исполнитель после завершения.
 
-- **Сделано:**
+- **Сделано:** все 12 находок батча, коммит `4dd039f` (ветка
+  `task/0002-bugfixes`, worktree `0002-bugfixes`).
+
+  | ID | Что сделано | Где |
+  |----|-------------|-----|
+  | F-04 | Причина отказа ядра («уже использован» / «не та буква» / «не найден») доходит до экрана: код Error Directory + ядровый оригинал строкой ниже; маркер «!!» сохранён; паттерн 0x12 дополнен ядровой формулировкой «НЕТ В БАЗЕ» | `app/controller.py` (`_handle_player_input`, `ERROR_CODES`) |
+  | F-05 | Терминальная фаза (LEVEL_WON при АРХИВ ИСТОЩЁН) не перезаписывается в PLAYER_INPUT | `app/controller.py` (обе ветки: `_handle_player_input`, `_finish_robot_thinking`) |
+  | F-06 | Замена после верного обвинения попадает в журнал строкой «РОБОТ»; `available_actions` синхронизируются с UI-стилем `["ОТПРАВИТЬ", "ПОДСКАЗКА"]` | `app/controller.py` (`_accuse_robot_now`) |
+  | F-07 | CRT — единый источник правды `settings.crt_enabled`: старт-применение в `__main__`, F2 через `controller.toggle_effects` (синк настройка+runtime), цикл в `_cycle_setting` | `app/__main__.py`, `app/controller.py`, `app/settings.py` |
+  | F-11 | Скорость текста из настройки `typewriter_speed` (boot и сообщения); базовые скорости — константы `TYPEWRITER_BASE_SPEED`/`BOOT_TYPEWRITER_BASE_SPEED`, мёртвый атрибут `_typewriter_speed` удалён | `app/controller.py` |
+  | F-12 | Выход — флаг `_should_exit`; sentinel `last_error == "ВЫЙТИ"` удалён во всех 4 местах; `should_exit()` читает флаг | `app/controller.py`; тест `test_esc_behavior.py` обновлён |
+  | F-15 | `MAX_INPUT_LENGTH = 40`; при лимите видимое сообщение «ЛИМИТ ВВОДА»; пустой Enter отдаётся ядру (`submit_city("")` → ядровый отказ «ВВЕДИТЕ ГОРОД») | `app/controller.py` |
+  | F-16 | Единый список `SETTINGS_ITEMS` + `RESET_SETTINGS_LABEL` в `app/settings.py`; renderer рисует из него, навигация и цикл — без хардкода «7» | `app/settings.py`, `app/renderer.py`, `app/controller.py` |
+  | F-17 | Нумерация журнала `#NNN` (4 символа = `LOG_NUMBER_WIDTH`, вёрстка не ломается после 99 записей) | `app/controller.py`; golden dumps перегенерированы штатным `tools/regen_golden_dumps.py` (содержательно: 04_scanning, 08_input_error) |
+  | F-20 | Загрузка смены из JOURNAL переключает музыку на игровую | `app/__main__.py` |
+  | F-21 | `_reset_ui_state()` — полный сброс UI при старте смены (таймеры, flash, trace, блоки подсказок, модалки, эмоция головы → neutral); вызывается из `start_level` | `app/controller.py` |
+  | F-23 | `last_events_trace` ≤ 100 (`EVENTS_TRACE_MAX`), `_log_rows` ≤ 500 (`LOG_ROWS_MAX`) — ограниченный хвост | `app/controller.py` |
+
+  Тесты: +19 регрессий в `tests/test_audit_regressions.py` (классы
+  TestF04…TestF23). Косметический тест `test_p1_input_error_order`
+  сохранён без изменений: маркер «!!» остался, порядок строк прежний;
+  в 08_input_error изменилась только detalle-строка (ядровая причина
+  вместо шаблонной «попробуйте другой город»).
+
 - **Проверено (команды и результат):**
+  - `pytest tests/` — **674 passed** (было 655), 0 failed
+  - `tools/render_proof.py` — **PASS 197/197**, 3.24 ms/frame
+  - `tools/autoplay.py --seeds 10` — все прогоны чисты (остались только
+    A-02 warning'и — вопрос к автору, карточка 0002d)
+  - Ручные пункты F-20/F-21 помечены «проверяю вручную»: музыка при
+    загрузке из журнала и сброс UI между сменами — в живом прогоне
+    автора (чек-лист в конце `reports/audit-v1.md`).
+
 - **Осталось / замечания:**
+  - F-03, A-02, F-22 — правила игры, не баги контроллера; вынесены в
+    0002d (решения автора через ADR/SPEC).
+  - Открытых вопросов к автору по этому батчу нет.
