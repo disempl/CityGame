@@ -57,8 +57,10 @@ def main() -> None:
         fonts = FontManager()
 
         database = CityDatabase()
-        rng = random.Random(42)
-        game = Game(database, random_seed=42)
+        # Сид случайный при каждом запуске (баг F-01): без этого игра
+        # от запуска к запуску одинакова и реиграбельность мертва.
+        rng = random.Random()
+        game = Game(database, random_seed=None)
 
         controller = Controller(game)
         # Начинаем с BOOT фазы
@@ -95,6 +97,12 @@ def main() -> None:
                     running = False
 
                 if event.type == pygame.KEYDOWN:
+                    # Повтор клавиши (удержание): разрешён только
+                    # Backspace — им удобно стирать текст. Остальные
+                    # клавиши гасим, иначе зажатая «1» сжигает жизни
+                    # пачкой (баг F-02).
+                    if event.repeat and event.key != pygame.K_BACKSPACE:
+                        continue
                     try:
                         running = _handle_keydown(
                             event, controller, renderer, sound_manager,

@@ -602,6 +602,15 @@ class Controller:
         
         events = self._game.accuse_robot()
         
+        # Ядро отклонила обвинение (ответ уже разрешён, робот ещё не
+        # ответил и т.п.) — показываем причину, звук и автосохранение
+        # пропускаем (баг F-02: спам-обвинения).
+        if events and all(isinstance(ev, CityRejected) for ev in events):
+            self._game.state.phase = original_phase
+            for ev in events:
+                self.last_error = format_error_code(ev.message)
+            return
+        
         # Возвращаем фазу, если core не перевёл её в LEVEL_WON/LEVEL_LOST
         if self._game.state.phase == ROBOT_ANSWERED:
             self._game.state.phase = PLAYER_INPUT

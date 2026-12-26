@@ -304,8 +304,19 @@ class Game:
 
         answer = self.pending_robot_answer
 
+        # Ответ уже разрешён (неверное обвинение или раскрытие лжи):
+        # повторные обвинения не должны съеать жизни (баг F-02).
+        if answer.resolved:
+            return [
+                CityRejected(
+                    reason="already_resolved",
+                    message="ОБВИНЕНИЕ УЖЕ РАЗРЕШЕНО",
+                )
+            ]
+
         if answer.is_fake:
             # Правильное обвинение
+            answer.resolved = True
             self.state.robot_lives -= 1
             self.state.robot_status = "caught"
             self.state.set_message("ЛОЖЬ РАСКРЫТА", MSG_SUCCESS)
