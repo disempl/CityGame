@@ -57,6 +57,19 @@ def main() -> None:
         fonts = FontManager()
 
         database = CityDatabase()
+        # F-10: пустая база реальных городов — явная ошибка, а не
+        # тихая деградация («любой город НЕ НАЙДЕН», мгновенный
+        # «АРХИВ ИСТОЩЁН»). Smoke-тест build.ps1 ловит этот выход:
+        # exe с пустой/отсутствующей data/ завершается сразу.
+        if not database.real_cities:
+            print(
+                "КРИТИЧЕСКАЯ ОШИБКА: база реальных городов пуста "
+                f"(ожидался файл: {database.cities_path}). "
+                "Проверьте каталог data/ или сборку (data включается в exe).",
+                file=sys.stderr,
+            )
+            pygame.quit()
+            sys.exit(1)
         # Сид случайный при каждом запуске (баг F-01): без этого игра
         # от запуска к запуску одинакова и реиграбельность мертва.
         rng = random.Random()
@@ -75,14 +88,29 @@ def main() -> None:
         sound_manager = SoundManager()
         controller.sound_manager = sound_manager
 
+        # F-08: fullscreen применяется через пересоздание режима окна
+        # (размеры из Theme) и обновление surface рендерера — иначе
+        # рендер рисовал в устаревшую Surface (чёрный/застывший экран).
+        def apply_display_mode(fullscreen: bool) -> None:
+            flags = pygame.FULLSCREEN if fullscreen else 0
+            new_screen = pygame.display.set_mode(
+                (Theme.WIDTH, Theme.HEIGHT), flags
+            )
+            renderer.set_screen(new_screen)
+
         # 6.0: инициализация настроек и сохранений
-        settings = SettingsManager(sound_manager)
+        settings = SettingsManager(
+            sound_manager, display_callback=apply_display_mode
+        )
         save_manager = SaveManager()
         controller.settings = settings
         controller.save_manager = save_manager
         # Единый источник правды о CRT — настройка (баг F-07):
         # сохранённое значение применяется при старте.
         controller.effects_enabled = bool(settings.get("crt_enabled", True))
+        # F-08: сохранённый fullscreen применяется при старте
+        if settings.get("fullscreen", False):
+            apply_display_mode(True)
 
         running = True
         last_phase = controller.state.phase

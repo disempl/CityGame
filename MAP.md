@@ -55,7 +55,7 @@ worktree `0002-bugfixes`): критичные A-01/F-01/F-02/F-14 закрыты
 |------|---------|--------------|
 | `run_game.py` | Entry point для PyInstaller-сборки (не dev-запуск) | Перед правкой сборки |
 | `core/` | Игровая логика без pygame: `game.py`, `game_state.py` (фазы), `robot.py`, `levels.py`, `database.py`, `hints.py`, `city_utils.py`, `events.py` | Перед изменением правил игры |
-| `app/` | Слой pygame: `controller.py` (ввод/хоткеи), `renderer.py`, `effects.py` (CRT), `robot_head.py`, `tty_grid.py`/`layout.py` (сетка), `sound_manager.py`, `save_manager.py`, `settings.py`, `version.py` | Перед правкой отображения/ввода |
+| `app/` | Слой pygame: `controller.py` (ввод/хоткеи), `renderer.py`, `effects.py` (CRT), `robot_head.py`, `tty_grid.py`/`layout.py` (сетка), `sound_manager.py`, `save_manager.py`, `settings.py`, `paths.py` (каталог данных/атомарная запись), `version.py` | Перед правкой отображения/ввода |
 | `data/` | `cities_ru.txt`, `fakes_ru.txt` (словари), `font.ttf` | При работе с городами/шрифтом |
 | `assets/` | `icon.ico`, `sounds/*.wav|mp3` | При работе со звуком/иконкой |
 | `tools/render_proof.py` | Headless-проверка рендера (197 проверок, PNG-снимки) | После правок рендера |

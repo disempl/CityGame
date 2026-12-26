@@ -1,5 +1,8 @@
 import json
 import os
+import sys
+
+from .paths import get_app_dir, atomic_write_json
 
 DEFAULT_SETTINGS = {
     "crt_enabled": True,
@@ -31,9 +34,21 @@ SETTINGS_ITEMS = [
 RESET_SETTINGS_LABEL = "СБРОСИТЬ НАСТРОЙКИ"
 
 class SettingsManager:
-    def __init__(self, sound_manager=None, settings_file: str | None = None):
+    def __init__(
+        self,
+        sound_manager=None,
+        settings_file: str | None = None,
+        display_callback=None,
+    ):
         self.sound_manager = sound_manager
-        self.settings_file = settings_file or SETTINGS_FILE
+        # Путь от каталога данных, а не от «рабочей папки» ярлыка (F-09)
+        self.settings_file = settings_file or os.path.join(
+            get_app_dir(), SETTINGS_FILE
+        )
+        # Callback(value: bool) для применения fullscreen без падения
+        # внутри менеджера (F-08): __main__ пересоздаёт режим окна
+        # и обновляет surface рендерера.
+        self.display_callback = display_callback
         self.settings = self._load()
     
     def _load(self):
@@ -49,8 +64,8 @@ class SettingsManager:
         return dict(DEFAULT_SETTINGS)
     
     def save(self):
-        with open(self.settings_file, "w", encoding="utf-8") as f:
-            json.dump(self.settings, f, indent=2, ensure_ascii=False)
+        # Атомарная запись: temp + os.replace (F-09)
+        atomic_write_json(self.settings_file, self.settings)
     
     def get(self, key, default=None):
         return self.settings.get(key, default)
@@ -68,14 +83,13 @@ class SettingsManager:
         elif key == "sfx_volume" and self.sound_manager:
             self.sound_manager.set_sfx_volume(value)
         elif key == "fullscreen":
-            try:
-                import pygame
-                if value:
-                    pygame.display.set_mode((1280, 720), pygame.FULLSCREEN)
-                else:
-                    pygame.display.set_mode((1280, 720))
-            except:
-                pass
+            # F-08: fullscreen применяется через callback — __main__
+            # пересоздаёт режим окна (размеры из Theme, не хардкод) и
+            # обновляет surface рендерера. Без callback — fallback ниже.
+            if self.display_callback:
+                self.display_callback(bool(value))
+            else:
+                _apply_fullscreen_pygame(bool(value))
         elif key == "crt_enabled":
             # Runtime-флаг живёт в controller.effects_enabled (баг F-07):
             # __main__ применяет настройку при старте, контроллер
@@ -89,3 +103,22 @@ class SettingsManager:
         # Применяем каждую настройку
         for key, value in DEFAULT_SETTINGS.items():
             self._apply(key, value)
+
+
+def _apply_fullscreen_pygame(value: bool) -> None:
+    """Fallback применения fullscreen без display_callback.
+
+    Размеры — из Theme (F-08: раньше было захардкожено (1280, 720)
+    и голый except: pass проглатывал ошибки). Вызывается, когда
+    callback не задан (тесты, headless-инструменты).
+    """
+    try:
+        import pygame
+        from .theme import Theme
+
+        flags = pygame.FULLSCREEN if value else 0
+        pygame.display.set_mode((Theme.WIDTH, Theme.HEIGHT), flags)
+    except Exception as exc:
+        print(
+            f"[SETTINGS] fullscreen apply failed: {exc}", file=sys.stderr
+        )

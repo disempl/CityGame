@@ -5,12 +5,19 @@ CityDatabase загружает реальные и фейковые город�
 """
 
 import os
+import sys
 from typing import Optional
 
 from .city_utils import normalize_city_name
 
-# Базовый путь проекта (родительская директория core/)
-_BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Базовый путь для data/: в frozen-сборке (PyInstaller) ресурсы лежат
+# в sys._MEIPASS (onefile) или рядом с exe (one-dir) — баг F-10: без
+# этого dist без data/ «запускался нерабочей» (тихая деградация в пустую БД).
+if getattr(sys, "_MEIPASS", None):
+    _BASE_DIR = sys._MEIPASS
+else:
+    # Разработка: каталог проекта — родитель core/
+    _BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _DEFAULT_CITIES_PATH = os.path.join(_BASE_DIR, "data", "cities_ru.txt")
 _DEFAULT_FAKES_PATH = os.path.join(_BASE_DIR, "data", "fakes_ru.txt")
 
@@ -35,6 +42,11 @@ class CityDatabase:
             cities_path = _DEFAULT_CITIES_PATH
         if fakes_path is None:
             fakes_path = _DEFAULT_FAKES_PATH
+
+        # Пути сохраняются: точка входа показывает их в fail-fast
+        # сообщении при пустой БД (баг F-10).
+        self.cities_path = cities_path
+        self.fakes_path = fakes_path
 
         self.real_cities: dict[str, str] = {}
         self.fake_cities: dict[str, str] = {}

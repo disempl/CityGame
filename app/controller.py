@@ -364,6 +364,12 @@ class Controller:
             self.input_text = ""
             self.selected_action_index = 0
             self.last_error = None
+        else:
+            # F-19: битый/чужой savegame — явное сообщение, а не тишина
+            self.last_error = (
+                "СОХРАНЕНИЕ ПОВРЕЖДЕНО ИЛИ НЕСОВМЕСТИМО — "
+                "НАЧАТЬ НОВУЮ СМЕНУ"
+            )
 
     # --- Ввод текста ---
 
@@ -900,6 +906,12 @@ class Controller:
             self.input_text = ""
             self.selected_action_index = 0
             self.last_error = None
+        else:
+            # F-19: битый слот или другая версия — явное сообщение
+            self.last_error = (
+                "СЛОТ ПОВРЕЖДЁН ИЛИ НЕСОВМЕСТИМОЙ ВЕРСИИ — "
+                "ВЫБЕРИТЕ ДРУГОЙ"
+            )
 
     def journal_delete_selected_confirm(self) -> None:
         """Показывает модалку подтверждения удаления."""

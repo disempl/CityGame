@@ -2,13 +2,30 @@ import json
 import os
 from datetime import datetime
 
+from .paths import get_app_dir, atomic_write_json
+
 SAVEGAME_FILE = "savegame.json"
 SAVEGAME_VERSION = 1
 SAVES_DIR = "saves"
 
+# Ключи обязательные для валидного pending_robot_answer (F-19)
+_PENDING_REQUIRED_KEYS = ("display_name", "normalized_name", "is_fake")
+
+
+def _is_valid_pending(pending_data) -> bool:
+    """True если pending_robot_answer — словарь с обязательными ключами.
+
+    Битый/чужой pending не должен ронять загрузку (F-19): тогда
+    контроллер получит pending=None и начнёт ответ заново.
+    """
+    if not isinstance(pending_data, dict):
+        return False
+    return all(key in pending_data for key in _PENDING_REQUIRED_KEYS)
+
 class SaveManager:
     def __init__(self, save_file: str | None = None):
-        self.save_file = save_file or SAVEGAME_FILE
+        # Путь от каталога данных, а не от «рабочей папки» ярлыка (F-09)
+        self.save_file = save_file or os.path.join(get_app_dir(), SAVEGAME_FILE)
     
     def has_savegame(self):
         return os.path.exists(self.save_file)
@@ -29,10 +46,13 @@ class SaveManager:
         try:
             with open(self.save_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
+            # savegame.json вида [1,2] — не словарь: AttributeError исключён (F-19)
+            if not isinstance(data, dict):
+                return None
             if data.get("version") != SAVEGAME_VERSION:
                 return None
             return data
-        except (json.JSONDecodeError, IOError, KeyError):
+        except (json.JSONDecodeError, IOError, KeyError, UnicodeDecodeError):
             return None
     
     def save(self, controller):
@@ -80,8 +100,9 @@ class SaveManager:
             },
             "log": getattr(controller, '_log_rows', [])[-20:],
         }
-        with open(self.save_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        # Атомарная запись: temp + os.replace (F-09) — обрезанный
+        # savegame.json больше не возможен при выключении в момент хода.
+        atomic_write_json(self.save_file, data)
     
     def delete(self):
         if self.has_savegame():
@@ -97,21 +118,21 @@ class SaveManager:
         # Для mock-контроллеров — controller.state напрямую
         if hasattr(controller, '_game'):
             state = controller._game.state
-            controller._game.used_names = set(data["used_cities"])
+            controller._game.used_names = set(data.get("used_cities", []))
             game = controller._game
         else:
             state = controller.state
             if hasattr(controller, 'game'):
-                controller.game.used_names = set(data["used_cities"])
+                controller.game.used_names = set(data.get("used_cities", []))
                 game = controller.game
             else:
                 game = controller
         
-        state.level = data["level"]
-        state.moves_used = data["turn"]
-        state.player_lives = data["inspector_lives"]
-        state.robot_lives = data["robot_lives"]
-        state.hints_remaining = data["hints_remaining"]
+        state.level = data.get("level", 1)
+        state.moves_used = data.get("turn", 0)
+        state.player_lives = data.get("inspector_lives", 3)
+        state.robot_lives = data.get("robot_lives", 1)
+        state.hints_remaining = data.get("hints_remaining", 1)
         if hasattr(state, 'required_letter'):
             state.required_letter = data.get("required_letter", None)
         if hasattr(state, 'last_player_city'):
@@ -124,12 +145,12 @@ class SaveManager:
         # Восстанавливаем current_level_config (критично для should_lie)
         if hasattr(game, 'current_level_config'):
             from core.levels import LevelConfig
-            game.current_level_config = LevelConfig(data["level"])
+            game.current_level_config = LevelConfig(data.get("level", 1))
         
         # Восстанавливаем pending_robot_answer если есть
         if hasattr(game, 'pending_robot_answer'):
             pending_data = data.get("pending_robot_answer")
-            if pending_data is not None:
+            if _is_valid_pending(pending_data):
                 from core.robot import RobotAnswer
                 game.pending_robot_answer = RobotAnswer(
                     display_name=pending_data["display_name"],
@@ -142,10 +163,11 @@ class SaveManager:
         
         # Обновляем статистику в контроллере
         if hasattr(controller, 'stats'):
-            controller.stats["robots_exposed"] = data["stats"].get("robots_exposed", 0)
-            controller.stats["false_accusations"] = data["stats"].get("false_accusations", 0)
-            controller.stats["hints_used"] = data["stats"].get("hints_used", 0)
-            controller.stats["levels_cleared"] = data["stats"].get("levels_cleared", 0)
+            stats = data.get("stats", {})
+            controller.stats["robots_exposed"] = stats.get("robots_exposed", 0)
+            controller.stats["false_accusations"] = stats.get("false_accusations", 0)
+            controller.stats["hints_used"] = stats.get("hints_used", 0)
+            controller.stats["levels_cleared"] = stats.get("levels_cleared", 0)
             
         if hasattr(controller, '_log_rows') and data.get("log"):
             controller._log_rows = data["log"]
@@ -232,8 +254,8 @@ class SaveManager:
         }
         
         slot_file = os.path.join(saves_dir, f"slot_{slot_num:02d}.json")
-        with open(slot_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        # Атомарная запись: temp + os.replace (F-09)
+        atomic_write_json(slot_file, data)
         return slot_file
 
     def list_slots(self) -> list[dict]:
@@ -250,6 +272,9 @@ class SaveManager:
             try:
                 with open(fpath, "r", encoding="utf-8") as f:
                     data = json.load(f)
+                # Битый слот (не словарь) — пропускаем, а не падаем (F-19)
+                if not isinstance(data, dict):
+                    continue
                 mtime = os.path.getmtime(fpath)
                 slots.append({
                     "file": fpath,
@@ -270,11 +295,21 @@ class SaveManager:
         return slots
 
     def load_slot(self, slot_path: str, controller) -> bool:
-        """Загружает слот из архива в контроллер."""
+        """Загружает слот из архива в контроллер.
+
+        F-19: проверяет version и структуру — битый слот или слот
+        другой версии не загружается молча, контроллер показывает
+        явное сообщение (см. Controller.journal_load_selected).
+        """
         try:
             with open(slot_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-        except (json.JSONDecodeError, IOError):
+        except (json.JSONDecodeError, IOError, UnicodeDecodeError):
+            return False
+
+        if not isinstance(data, dict):
+            return False
+        if data.get("version") != SAVEGAME_VERSION:
             return False
         
         if hasattr(controller, '_game'):
@@ -311,7 +346,7 @@ class SaveManager:
         # Восстанавливаем pending_robot_answer если есть
         if hasattr(game, 'pending_robot_answer'):
             pending_data = data.get("pending_robot_answer")
-            if pending_data is not None:
+            if _is_valid_pending(pending_data):
                 from core.robot import RobotAnswer
                 game.pending_robot_answer = RobotAnswer(
                     display_name=pending_data["display_name"],

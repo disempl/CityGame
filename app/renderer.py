@@ -79,6 +79,15 @@ class Renderer:
         self._grid = TTYTextGrid(self._cols, self._rows)
         self._glyph_cache: dict = {}
 
+    def set_screen(self, screen: pygame.Surface) -> None:
+        """Обновляет surface после смены режима окна (баг F-08).
+
+        pygame.display.set_mode при fullscreen/окон возвращает НОВУЮ
+        Surface; без обновления рендер рисовал бы в устаревшую
+        (чёрный/застывший экран).
+        """
+        self._screen = screen
+
     # ------------------------------------------------------------------ #
     # Публичный API
     # ------------------------------------------------------------------ #

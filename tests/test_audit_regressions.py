@@ -18,9 +18,21 @@
 - F-17: нумерация журнала согласована с LOG_NUMBER_WIDTH;
 - F-21: полный сброс UI-состояния при старте смены;
 - F-23: коллекции ограничены по размеру.
+
+Батч 3 (карточка 0002c, сохранения/настройки/сборка):
+- F-08: fullscreen применяется через callback, renderer обновляет surface;
+- F-09: пути от каталога данных (frozen-aware), атомарная запись temp+replace;
+- F-10: пути БД учитывают sys._MEIPASS, fail-fast пустой БД в точке входа;
+- F-19: load/load_slot проверяют version и структуру, битый слот —
+  явное сообщение контроллера без падения.
 """
 
+import importlib
+import json
+import os
 import random
+import sys
+import tempfile
 import unittest
 
 import pygame
@@ -50,6 +62,8 @@ from app.controller import (
     BOOT_TYPEWRITER_BASE_SPEED,
 )
 from app.settings import SettingsManager, SETTINGS_ITEMS
+from app.paths import get_app_dir, atomic_write_json
+from app.save_manager import SaveManager, SAVEGAME_VERSION
 
 
 def _greedy_play(game: Game, db: CityDatabase, max_turns: int = 80) -> list[str]:
@@ -603,6 +617,206 @@ class TestF23BoundedCollections(unittest.TestCase):
         self.assertLessEqual(len(ctrl._log_rows), LOG_ROWS_MAX)
         # Хвост — самые свежие записи
         self.assertIn(f"Город{LOG_ROWS_MAX + 99}", ctrl._log_rows[-1])
+
+
+class TestF08FullscreenApply(unittest.TestCase):
+    """F-08: fullscreen применяется через callback; renderer обновляет surface."""
+
+    def test_display_callback_invoked_on_set(self):
+        calls: list[bool] = []
+        settings = SettingsManager(
+            settings_file=_tmp_settings_path(),
+            display_callback=calls.append,
+        )
+        settings.set("fullscreen", True)
+        settings.set("fullscreen", False)
+        self.assertEqual(calls, [True, False])
+        # Значение сохранено и применяется без падения внутри менеджера
+        self.assertFalse(settings.get("fullscreen"))
+
+    def test_renderer_set_screen_replaces_surface(self):
+        from app.renderer import Renderer
+        from app.theme import Theme
+
+        surface_a = pygame.Surface((64, 64))
+        surface_b = pygame.Surface((128, 128))
+        renderer = Renderer(surface_a, Theme, None, None)
+        self.assertIs(renderer._screen, surface_a)
+        renderer.set_screen(surface_b)
+        self.assertIs(renderer._screen, surface_b)
+
+
+class TestF09PathsAndAtomicWrite(unittest.TestCase):
+    """F-09: пути от каталога данных; запись temp+replace."""
+
+    def test_app_dir_is_project_root_when_not_frozen(self):
+        import app.paths as paths_module
+
+        if getattr(sys, "frozen", False):
+            self.skipTest("frozen-сборка: другой каталог")
+        expected = os.path.dirname(
+            os.path.dirname(os.path.abspath(paths_module.__file__))
+        )
+        self.assertEqual(get_app_dir(), expected)
+
+    def test_save_manager_default_path_in_app_dir(self):
+        sm = SaveManager()
+        self.assertEqual(
+            sm.save_file, os.path.join(get_app_dir(), "savegame.json")
+        )
+
+    def test_settings_manager_default_path_in_app_dir(self):
+        settings = SettingsManager()
+        self.assertEqual(
+            settings.settings_file,
+            os.path.join(get_app_dir(), "settings.json"),
+        )
+
+    def test_atomic_write_valid_json_no_tmp_left(self):
+        fd, path = tempfile.mkstemp(
+            prefix="citygame_test_", suffix=".json"
+        )
+        os.close(fd)
+        os.unlink(path)
+        try:
+            atomic_write_json(path, {"ключ": 1, "список": [1, 2]})
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            self.assertEqual(data, {"ключ": 1, "список": [1, 2]})
+            # Временный файл не остаётся (иначе мусорим в каталоге данных)
+            self.assertFalse(os.path.exists(f"{path}.tmp"))
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+
+
+class TestF10DatabaseFailFast(unittest.TestCase):
+    """F-10: пути БД учитывают sys._MEIPASS; fail-fast в точке входа."""
+
+    def test_meipass_used_when_frozen(self):
+        import core.database as db_module
+
+        saved = getattr(sys, "_MEIPASS", None)
+        fake_meipass = os.path.join(tempfile.gettempdir(), "fake_meipass")
+        sys._MEIPASS = fake_meipass
+        try:
+            importlib.reload(db_module)
+            self.assertEqual(db_module._BASE_DIR, fake_meipass)
+            self.assertEqual(
+                db_module._DEFAULT_CITIES_PATH,
+                os.path.join(fake_meipass, "data", "cities_ru.txt"),
+            )
+        finally:
+            if saved is None:
+                del sys._MEIPASS
+            else:
+                sys._MEIPASS = saved
+            importlib.reload(db_module)
+
+    def test_empty_db_keeps_paths_for_error_message(self):
+        """Пустая БД не падает на уровне ядра (тесты это используют),
+        но хранит пути — точка входа показывает их в fail-fast."""
+        db = CityDatabase(
+            cities_path="nonexistent_cities.txt",
+            fakes_path="nonexistent_fakes.txt",
+        )
+        self.assertEqual(db.real_cities, {})
+        self.assertEqual(db.cities_path, "nonexistent_cities.txt")
+        self.assertEqual(db.fakes_path, "nonexistent_fakes.txt")
+
+
+class TestF19CorruptSaves(unittest.TestCase):
+    """F-19: версия и структура проверяются; битый слот — без падения."""
+
+    def _write_file(self, content: str) -> str:
+        fd, path = tempfile.mkstemp(prefix="citygame_test_", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        self.addCleanup(os.unlink, path)
+        return path
+
+    def test_savegame_list_json_does_not_crash(self):
+        """savegame.json вида [1,2] — load() возвращает None, без AttributeError."""
+        path = self._write_file("[1, 2]")
+        sm = SaveManager(save_file=path)
+        self.assertTrue(sm.has_savegame())
+        self.assertIsNone(sm.load())
+        self.assertFalse(sm.has_valid_savegame())
+
+    def test_version_mismatch_rejected(self):
+        path = self._write_file(
+            json.dumps({"version": SAVEGAME_VERSION + 999, "turn": 5})
+        )
+        sm = SaveManager(save_file=path)
+        self.assertIsNone(sm.load())
+        self.assertFalse(sm.has_valid_savegame())
+
+    def test_load_slot_corrupt_returns_false(self):
+        path = self._write_file("[1, 2]")
+        sm = SaveManager(save_file=path)
+        ctrl, _game = _make_ctrl(level=1)
+        self.assertFalse(sm.load_slot(path, ctrl))
+
+    def test_load_slot_wrong_version_returns_false_and_keeps_state(self):
+        path = self._write_file(
+            json.dumps({"version": 999, "level": 7, "turn": 9})
+        )
+        sm = SaveManager(save_file=path)
+        ctrl, game = _make_ctrl(level=1)
+        self.assertFalse(sm.load_slot(path, ctrl))
+        # Состояние не тронуто
+        self.assertEqual(game.state.level, 1)
+
+    def test_load_slot_valid_restores_state(self):
+        data = {
+            "version": SAVEGAME_VERSION,
+            "level": 2,
+            "turn": 3,
+            "inspector_lives": 3,
+            "robot_lives": 2,
+            "hints_remaining": 1,
+            "used_cities": [],
+            "stats": {},
+            "log": [],
+        }
+        path = self._write_file(json.dumps(data))
+        sm = SaveManager(save_file=path)
+        ctrl, game = _make_ctrl(level=1)
+        self.assertTrue(sm.load_slot(path, ctrl))
+        self.assertEqual(game.state.level, 2)
+        self.assertEqual(game.state.moves_used, 3)
+
+    def test_corrupt_pending_answer_does_not_crash(self):
+        """pending_robot_answer без обязательных ключей — None, без KeyError."""
+        data = {
+            "version": SAVEGAME_VERSION,
+            "level": 1,
+            "turn": 0,
+            "pending_robot_answer": {"display_name": "обрубок"},
+        }
+        path = self._write_file(json.dumps(data))
+        sm = SaveManager(save_file=path)
+        ctrl, game = _make_ctrl(level=1)
+        self.assertTrue(sm.load_slot(path, ctrl))
+        self.assertIsNone(game.pending_robot_answer)
+
+    def test_journal_load_shows_error_on_corrupt_slot(self):
+        path = self._write_file("[1, 2]")
+        sm = SaveManager(save_file=path)
+        ctrl, _game = _make_ctrl(level=1)
+        ctrl.save_manager = sm
+        ctrl._journal_slots = [{"file": path, "case_no": 1}]
+        ctrl._journal_selected_index = 0
+        ctrl.journal_load_selected()
+        self.assertIn("СЛОТ ПОВРЕЖДЁН", ctrl.last_error)
+
+    def test_load_game_shows_error_on_corrupt_savegame(self):
+        path = self._write_file("[1, 2]")
+        sm = SaveManager(save_file=path)
+        ctrl, _game = _make_ctrl(level=1)
+        ctrl.save_manager = sm
+        ctrl.load_game()
+        self.assertIn("СОХРАНЕНИЕ ПОВРЕЖДЕНО", ctrl.last_error)
 
 
 def _tmp_settings_path() -> str:
