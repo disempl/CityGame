@@ -2,7 +2,7 @@
 
 - **Статус:** принято
 - **Дата:** 2026-12-26
-- **Связанные задачи:** task/in-progress/0002d-author-decisions.md;
+- **Связанные задачи:** task/done/0002d-author-decisions.md;
   находка F-03 в `reports/audit-v1.md`
 
 ## Контекст
