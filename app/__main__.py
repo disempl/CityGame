@@ -28,6 +28,28 @@ from .log_debug import log_debug, log_critical
 from core.database import CityDatabase
 from core.game import Game
 
+# F-02 (фикс): pygame 2.6.1 не даёт event.repeat у KEYDOWN — в
+# src_c/event.c key-событие получает только unicode/key/mod/scancode.
+# Старая проверка `event.repeat` валила на любом нажатии клавиши
+# (AttributeError → критическая ошибка → окно закрывается).
+# Автоповтор ловим по интервалу: тот же ключ быстрее
+# AUTO_REPEAT_GAP_SEC после предыдущего нажатия — автоповтор.
+# Типематика Windows даёт ~30 мс между повторами, ручной
+# дабл-тап — не быстрее 80 мс.
+AUTO_REPEAT_GAP_SEC = 0.05
+
+
+def _is_key_repeat(
+    key: int, prev_key: int | None, prev_t: float, now: float
+) -> bool:
+    """True, если `key` пришёл быстрее AUTO_REPEAT_GAP_SEC после
+    предыдущего нажатия того же ключа (автоповтор)."""
+    return (
+        prev_key is not None
+        and key == prev_key
+        and (now - prev_t) < AUTO_REPEAT_GAP_SEC
+    )
+
 
 def main() -> None:
     clock = pygame.time.Clock()
@@ -119,6 +141,9 @@ def main() -> None:
 
         running = True
         last_phase = controller.state.phase
+        # F-02 (фикс): состояние детектора автоповтора по интервалу
+        last_key: int | None = None
+        last_key_t = 0.0
         import time
         renderdbg_start = time.time()
         while running:
@@ -137,7 +162,14 @@ def main() -> None:
                     # Backspace — им удобно стирать текст. Остальные
                     # клавиши гасим, иначе зажатая «1» сжигает жизни
                     # пачкой (баг F-02).
-                    if event.repeat and event.key != pygame.K_BACKSPACE:
+                    # У pygame 2.6.1 нет event.repeat — детект по
+                    # интервалу (см. _is_key_repeat).
+                    now = pygame.time.get_ticks() / 1000.0
+                    is_repeat = _is_key_repeat(
+                        event.key, last_key, last_key_t, now
+                    )
+                    last_key, last_key_t = event.key, now
+                    if is_repeat and event.key != pygame.K_BACKSPACE:
                         continue
                     try:
                         running = _handle_keydown(
