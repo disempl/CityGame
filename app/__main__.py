@@ -51,6 +51,77 @@ def _is_key_repeat(
     )
 
 
+def process_input_events(
+    events,
+    controller: Controller,
+    sound_manager: SoundManager | None,
+    repeat_state: dict,
+) -> bool:
+    """Обрабатывает события ввода (QUIT, KEYDOWN, TEXTINPUT) — вводная
+    часть игрового цикла.
+
+    Вынесено из main(), чтобы headless-сценарии
+    (tools/controller_scenarios.py, карточка 0007 подзадача «в») прогоняли
+    тот же код-путь, что и реальный цикл. Урок F-02: цикл событий не был
+    покрыт автоматикой, и exe падал на первом нажатии клавиши.
+
+    Args:
+        events: итерируемый набор pygame-событий (остальные типы
+            игнорируются).
+        controller: контроллер игры.
+        sound_manager: SoundManager или None (звук опционален).
+        repeat_state: мутабельный dict {"last_key", "last_key_t"} —
+            состояние детектора автоповтора между вызовами.
+
+    Returns:
+        False если игра должна завершиться (QUIT или выход через ESC),
+        иначе True.
+    """
+    for event in events:
+        if event.type == pygame.QUIT:
+            return False
+
+        if event.type == pygame.KEYDOWN:
+            # Повтор клавиши (удержание): разрешён только
+            # Backspace — им удобно стирать текст. Остальные
+            # клавиши гасим, иначе зажатая «1» сжигает жизни
+            # пачкой (баг F-02).
+            # У pygame 2.6.1 нет event.repeat — детект по
+            # интервалу (см. _is_key_repeat).
+            now = pygame.time.get_ticks() / 1000.0
+            is_repeat = _is_key_repeat(
+                event.key,
+                repeat_state["last_key"],
+                repeat_state["last_key_t"],
+                now,
+            )
+            repeat_state["last_key"] = event.key
+            repeat_state["last_key_t"] = now
+            if is_repeat and event.key != pygame.K_BACKSPACE:
+                continue
+            try:
+                # _handle_keydown возвращает False только при выходе
+                # через ESC (когда should_exit() уже True) — проверка
+                # ниже покрывает этот путь, присваивание не нужно
+                _handle_keydown(event, controller, None, sound_manager)
+                if controller.should_exit():
+                    return False
+            except Exception as exc:
+                controller.last_error = f"ОШИБКА ЯДРА: {exc}"
+                log_debug(f"ОШИБКА ЯДРА: {exc}")
+
+        elif event.type == pygame.TEXTINPUT:
+            # Блокируем ввод во время ROBOT_THINKING
+            if getattr(controller, "_robot_thinking_timer", 0) > 0:
+                continue
+            ch = event.text
+            if len(ch) == 1:
+                controller.add_char(ch)
+                if sound_manager is not None and sound_manager.enabled:
+                    sound_manager.play_key_press()
+    return True
+
+
 def main() -> None:
     clock = pygame.time.Clock()
 
@@ -142,8 +213,7 @@ def main() -> None:
         running = True
         last_phase = controller.state.phase
         # F-02 (фикс): состояние детектора автоповтора по интервалу
-        last_key: int | None = None
-        last_key_t = 0.0
+        repeat_state = {"last_key": None, "last_key_t": 0.0}
         import time
         renderdbg_start = time.time()
         while running:
@@ -152,45 +222,11 @@ def main() -> None:
             # Обновляем UI-состояние
             controller.update(dt)
 
-            # Обработка событий ввода и звука
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    running = False
-
-                if event.type == pygame.KEYDOWN:
-                    # Повтор клавиши (удержание): разрешён только
-                    # Backspace — им удобно стирать текст. Остальные
-                    # клавиши гасим, иначе зажатая «1» сжигает жизни
-                    # пачкой (баг F-02).
-                    # У pygame 2.6.1 нет event.repeat — детект по
-                    # интервалу (см. _is_key_repeat).
-                    now = pygame.time.get_ticks() / 1000.0
-                    is_repeat = _is_key_repeat(
-                        event.key, last_key, last_key_t, now
-                    )
-                    last_key, last_key_t = event.key, now
-                    if is_repeat and event.key != pygame.K_BACKSPACE:
-                        continue
-                    try:
-                        running = _handle_keydown(
-                            event, controller, renderer, sound_manager,
-                        )
-                        if controller.should_exit():
-                            running = False
-                    except Exception as exc:
-                        controller.last_error = f"ОШИБКА ЯДРА: {exc}"
-                        log_debug(f"ОШИБКА ЯДРА: {exc}")
-
-                # TEXTINPUT для кириллицы (pygame 2.0+)
-                if event.type == pygame.TEXTINPUT:
-                    # Блокируем ввод во время ROBOT_THINKING
-                    if getattr(controller, '_robot_thinking_timer', 0) > 0:
-                        continue
-                    ch = event.text
-                    if len(ch) == 1:
-                        controller.add_char(ch)
-                        if sound_manager.enabled:
-                            sound_manager.play_key_press()
+            # Обработка событий ввода и звука (вводная часть цикла —
+            # та же функция, что гоняют headless-сценарии 0007в)
+            running = process_input_events(
+                pygame.event.get(), controller, sound_manager, repeat_state
+            )
 
             # 4.0: обработка звуковых событий из контроллера
             sound_events_list = controller.drain_events()

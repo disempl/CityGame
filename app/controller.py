@@ -292,6 +292,11 @@ class Controller:
         """Запускает уровень (вызывает game.start_level)."""
         self._reset_ui_state()
         self._game.start_level(level_number)
+        # Действия — UI-шные, а не ядровые (баг F-06): ядро ставит
+        # ["ВВЕСТИ ГОРОД", ...], а _handle_player_input пустой Enter
+        # обрабатывает только по «ОТПРАВИТЬ». Без этой нормализации
+        # пустой Enter на свежей смене молча ничего не делал (F-15).
+        self._game.state.available_actions = ["ОТПРАВИТЬ", "ПОДСКАЗКА"]
         # Автосохранение ТОЛЬКО после реального действия (не при старте)
         # _autosave() будет вызываться из submit_city, use_hint, accuse_robot
 

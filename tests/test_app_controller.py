@@ -34,6 +34,22 @@ class TestController(unittest.TestCase):
         controller = self._make_controller(1)
         self.assertEqual(controller.current_phase, PLAYER_INPUT)
 
+    def test_fresh_level_actions_are_ui_style(self):
+        """Действия свежей смены — UI-шные (баг F-06/F-15).
+
+        Ядро ставит ["ВВЕСТИ ГОРОД", ...], а _handle_player_input пустой
+        Enter обрабатывает только по «ОТПРАВИТЬ»; без нормализации
+        пустой Enter на свежей смене молча ничего не делал."""
+        controller = self._make_controller(1)
+        self.assertEqual(controller.available_actions, ["ОТПРАВИТЬ", "ПОДСКАЗКА"])
+
+    def test_fresh_level_empty_enter_shows_error(self):
+        """Пустой Enter на свежей смене даёт явный отказ (F-15)."""
+        controller = self._make_controller(1)
+        controller.execute_selected()
+        self.assertIsNotNone(controller.last_error)
+        self.assertIn("ВВЕДИТЕ ГОРОД", controller.last_error)
+
     def test_controller_adds_chars(self):
         """Контроллер добавляет символы в ввод."""
         controller = self._make_controller(1)
